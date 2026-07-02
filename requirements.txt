@@ -1,0 +1,6 @@
+torch>=2.0.1
+transformers>=4.45.0
+numpy>=1.24
+pyyaml>=6.0
+tqdm>=4.64
+datasets>=2.14

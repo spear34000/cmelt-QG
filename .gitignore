@@ -1,0 +1,31 @@
+# outputs (experiment artifacts)
+outputs/
+
+# only ignore temp reports
+reports/tmp/
+
+# PyTorch / model files
+*.pt
+*.safetensors
+*.bin
+*.pth
+
+# Python cache
+__pycache__/
+*.pyc
+.pytest_cache/
+.cache/
+*.egg-info/
+
+# Temp files
+reports/tmp/
+*.log
+*.tmp
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db

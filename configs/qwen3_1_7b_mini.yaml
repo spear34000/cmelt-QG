@@ -1,0 +1,49 @@
+model:
+  id: "Qwen/Qwen3-1.7B"
+  dtype: "float16"
+  device_map: "auto"
+  trust_remote_code: true
+  enable_thinking: false
+
+runtime:
+  device: "cuda"
+  seed: 42
+  batch_size: 1
+  max_length: 256
+  save_logits_to_cpu: true
+  clear_cuda_cache: true
+
+quant:
+  bits: [4, 6, 8]
+  group_size: 128
+  preserve_modules: ["norm"]
+  min_bits:
+    embed_tokens: 16
+    lm_head: 16
+    q_proj: 6
+    k_proj: 6
+    v_proj: 4
+    o_proj: 4
+    gate_proj: 4
+    up_proj: 4
+    down_proj: 4
+  search_order:
+    - gate_proj
+    - up_proj
+    - v_proj
+    - o_proj
+    - down_proj
+    - q_proj
+    - k_proj
+
+certificate:
+  min_direct_decision_cert_rate: 0.990
+  min_token_agreement: 0.990
+  max_ppl_delta: 0.10
+  min_direct_decision_wilson_lower: null
+  min_token_agreement_wilson_lower: null
+
+paths:
+  calib_prompts: "data/calib_prompts_mini.jsonl"
+  eval_prompts: "data/eval_prompts_mini.jsonl"
+  outputs: "outputs/qwen3_1_7b_mini"

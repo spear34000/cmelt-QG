@@ -1,0 +1,54 @@
+certificate:
+  max_ppl_delta: 0.05
+  min_direct_decision_cert_rate: 0.99
+  min_direct_decision_wilson_lower: 0.975
+  min_linf_bound_safe_rate: null
+  min_token_agreement: 0.99
+  min_token_agreement_wilson_lower: 0.975
+model:
+  device_map: auto
+  dtype: float16
+  enable_thinking: false
+  id: Qwen/Qwen3-1.7B
+  trust_remote_code: true
+paths:
+  calib_prompts: data/calib_prompts_long.jsonl
+  eval_prompts: data/eval_prompts_long.jsonl
+  outputs: outputs/qwen3_1_7b_sweep
+quant:
+  bits:
+  - 3
+  - 4
+  - 6
+  - 8
+  group_size: 64
+  min_bits:
+    down_proj: 4
+    embed_tokens: 16
+    gate_proj: 3
+    k_proj: 8
+    lm_head: 16
+    o_proj: 4
+    q_proj: 6
+    up_proj: 3
+    v_proj: 4
+  preserve_modules:
+  - norm
+  - lm_head
+  search_order:
+  - gate_proj
+  - up_proj
+  - v_proj
+  - o_proj
+  - down_proj
+  - q_proj
+  - k_proj
+runtime:
+  batch_size: 1
+  calib_limit: 40
+  clear_cuda_cache: true
+  device: cuda
+  eval_limit: 20
+  max_length: 512
+  save_logits_to_cpu: true
+  seed: 42

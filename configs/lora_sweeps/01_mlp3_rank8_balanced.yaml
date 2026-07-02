@@ -1,0 +1,72 @@
+model:
+  id: "Qwen/Qwen3-1.7B"
+  dtype: "float16"
+  device_map: "auto"
+  trust_remote_code: true
+  enable_thinking: false
+
+runtime:
+  device: "cuda"
+  seed: 42
+  batch_size: 1
+  max_length: 512
+  calib_limit: 40
+  eval_limit: 20
+  save_logits_to_cpu: true
+  clear_cuda_cache: true
+
+quant:
+  group_size: 64
+  preserve_modules: ["norm", "lm_head"]
+  fixed_bits:
+    embed_tokens: 16
+    lm_head: 16
+    q_proj: 6
+    k_proj: 8
+    v_proj: 4
+    o_proj: 4
+    gate_proj: 3
+    up_proj: 3
+    down_proj: 4
+
+lora:
+  enabled: true
+  rank: 8
+  alpha: 16
+  dropout: 0.0
+  target_modules:
+    - gate_proj
+    - up_proj
+    - down_proj
+  trainable_only_lora: true
+
+distill:
+  loss_preset: balanced
+  top_k: 32
+  temperature: 2.0
+  margin_focus:
+    mode: all
+
+train:
+  epochs: 2
+  max_steps: null
+  lr: 1.0e-5
+  weight_decay: 0.0
+  grad_accum_steps: 4
+  max_grad_norm: 1.0
+  log_every: 10
+  eval_every: 20
+  eval_subset_size: 4
+
+certificate:
+  min_direct_decision_cert_rate: 0.985
+  min_token_agreement: 0.985
+  min_direct_decision_wilson_lower: 0.975
+  min_token_agreement_wilson_lower: 0.975
+  max_ppl_delta: 0.08
+  min_linf_bound_safe_rate: null
+
+paths:
+  calib_prompts: "data/calib_prompts_long.jsonl"
+  eval_prompts: "data/eval_prompts_long.jsonl"
+  outputs: "outputs/lora_sweep_phase3_1/01_mlp3_rank8_balanced"

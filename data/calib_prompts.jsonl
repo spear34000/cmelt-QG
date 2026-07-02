@@ -1,0 +1,700 @@
+{"text": "Explain the concept of gradient descent in machine learning."}
+{"text": "Write a Python function to compute the Fibonacci sequence."}
+{"text": "Apa itu model bahasa besar (LLM) dan bagaimana cara kerjanya?"}
+{"text": "Summarize the following article in three sentences."}
+{"text": "What is the capital of France? Provide a brief history."}
+{"text": "Write a JSON schema for a user profile object."}
+{"text": "Solve the equation 2x + 5 = 13 step by step."}
+{"text": "Translate 'Hello, how are you?' to Korean, Japanese, and Chinese."}
+{"text": "Explain the difference between TCP and UDP protocols."}
+{"text": "Write a short story about a robot learning to paint."}
+{"text": "Describe the Pythagorean theorem and provide a proof."}
+{"text": "List the first 10 prime numbers and explain how to find them."}
+{"text": "What are the key features of Python 3.11?"}
+{"text": "How does a transformer neural network work?"}
+{"text": "Write a bash script to rename all .txt files to .md in a directory."}
+{"text": "Explain quantum computing in simple terms."}
+{"text": "What is the meaning of life according to existentialist philosophy?"}
+{"text": "Design a REST API for a todo list application."}
+{"text": "Compare and contrast convolutional neural networks and recurrent neural networks."}
+{"text": "Write a haiku about artificial intelligence."}
+{"text": "Explain how gradient boosting works in machine learning."}
+{"text": "Write a Python script to parse a CSV file and compute summary statistics."}
+{"text": "Apa itu algoritma sorting dan sebutkan beberapa contohnya?"}
+{"text": "Describe the water cycle in detail."}
+{"text": "Write a SQL query to join three tables: users, orders, and products."}
+{"text": "Solve the equation x^2 - 5x + 6 = 0."}
+{"text": "Explain the concept of recursion with a Python example."}
+{"text": "What are the advantages and disadvantages of cloud computing?"}
+{"text": "Write a function to implement binary search in Python."}
+{"text": "Describe the process of photosynthesis."}
+{"text": "How does a decision tree algorithm work?"}
+{"text": "Write a bash script to monitor CPU and memory usage."}
+{"text": "Explain the concept of object-oriented programming with examples."}
+{"text": "What is the difference between HTTP and HTTPS?"}
+{"text": "Write a Python class for a linked list implementation."}
+{"text": "Describe the theory of evolution by natural selection."}
+{"text": "How does a convolutional neural network process images?"}
+{"text": "Write a function to merge two sorted arrays."}
+{"text": "Explain blockchain technology in simple terms."}
+{"text": "What are the main components of a computer architecture?"}
+{"text": "Write a recursive function to compute factorial in Python."}
+{"text": "Describe the process of nuclear fusion in stars."}
+{"text": "How does a recommendation system work?"}
+{"text": "Write a Python script to scrape data from a website."}
+{"text": "Write a Python function to merge two sorted lists."}
+{"text": "Explain the difference between transformers and RNNs."}
+{"text": "What is the Pythagorean theorem? Provide an example."}
+{"text": "Translate 'Hello, how are you?' to French, Spanish, and German."}
+{"text": "What are the main causes of climate change?"}
+{"text": "Write a SQL query to find duplicate email addresses."}
+{"text": "Write a function to check if a string is a palindrome."}
+{"text": "Explain the concept of recursion with an example."}
+{"text": "What are the seven wonders of the ancient world?"}
+{"text": "Write a Java class for a binary search tree."}
+{"text": "How does backpropagation work in neural networks?"}
+{"text": "What is the Riemann hypothesis? Explain briefly."}
+{"text": "Translate 'The weather is beautiful today' to Japanese."}
+{"text": "Write a poem about artificial intelligence."}
+{"text": "What is the difference between TCP and UDP?"}
+{"text": "Write a recursive function to solve Towers of Hanoi."}
+{"text": "What are the main features of Python 3.11?"}
+{"text": "Write a C program to reverse a linked list."}
+{"text": "Explain the theory of relativity in simple terms."}
+{"text": "How does a hash table work? Provide an example."}
+{"text": "What is the difference between ML and deep learning?"}
+{"text": "Write a JavaScript function to debounce user input."}
+{"text": "Explain the concept of entropy in information theory."}
+{"text": "What are key principles of object-oriented programming?"}
+{"text": "Write a Rust function to find nth Fibonacci number."}
+{"text": "Describe the structure of a transformer model."}
+{"text": "What is the CAP theorem in distributed systems?"}
+{"text": "Write a bash script to find all files larger than 1GB."}
+{"text": "Explain the difference between L1 and L2 regularization."}
+{"text": "What is the Monte Carlo method? Give an example."}
+{"text": "Write a Python class for a simple neural network layer."}
+{"text": "How does attention mechanism work in transformers?"}
+{"text": "What are the different types of machine learning?"}
+{"text": "Write a Go function to implement a concurrent counter."}
+{"text": "Explain the concept of gradient boosting."}
+{"text": "What is the difference between REST and GraphQL?"}
+{"text": "Write a Haskell function to compute factorial."}
+{"text": "Describe the attention is all you need paper."}
+{"text": "What is the difference between batch norm and layer norm?"}
+{"text": "Write a TypeScript interface for a user profile."}
+{"text": "Explain the concept of transfer learning."}
+{"text": "How does dropout regularization work?"}
+{"text": "Write a Dockerfile for a Python Flask application."}
+{"text": "What are the advantages of microservices architecture?"}
+{"text": "Explain the concept of word embeddings."}
+{"text": "Write a Python script to scrape a website."}
+{"text": "How does the Linux kernel manage memory?"}
+{"text": "What is the difference between symmetric and asymmetric encryption?"}
+{"text": "Write a Swift function to sort an array."}
+{"text": "Explain the concept of graph neural networks."}
+{"text": "What is the difference between SQL and NoSQL databases?"}
+{"text": "Write a regex pattern to validate an email address."}
+{"text": "Describe the process of training a large language model."}
+{"text": "Write a Kotlin function for a simple calculator."}
+{"text": "Explain the concept of few-shot learning."}
+{"text": "How does positional encoding work in transformers?"}
+{"text": "What is the difference between GD and SGD?"}
+{"text": "Write a PowerShell script to check disk space."}
+{"text": "Explain the concept of self-supervised learning."}
+{"text": "What are the main challenges in natural language processing?"}
+{"text": "Write a Ruby function to find prime numbers."}
+{"text": "How does beam search work in text generation?"}
+{"text": "What is the difference between BERT and GPT?"}
+{"text": "Write an R function for linear regression analysis."}
+{"text": "Explain the concept of contrastive learning."}
+{"text": "What are key innovations in GPT-4 architecture?"}
+{"text": "Write a MATLAB function for matrix multiplication."}
+{"text": "Describe the process of fine-tuning a pre-trained model."}
+{"text": "How does temperature affect text generation?"}
+{"text": "What is the difference between zero-shot and few-shot learning?"}
+{"text": "Write a Scala function for a parallel map operation."}
+{"text": "Explain the concept of tokenization in NLP."}
+{"text": "What are the ethical concerns with large language models?"}
+{"text": "Write a Dart function to parse JSON data."}
+{"text": "How does curriculum learning work?"}
+{"text": "What is the difference between symbolic AI and neural nets?"}
+{"text": "Write a Lua script for a simple game loop."}
+{"text": "Explain the concept of mixture of experts models."}
+{"text": "Write a Python function to find all anagrams in a list of strings."}
+{"text": "Implement a LRU cache in Python using OrderedDict."}
+{"text": "Write a Python generator that yields Fibonacci numbers indefinitely."}
+{"text": "Implement a simple neural network layer in NumPy."}
+{"text": "Create a Python class for a thread-safe counter."}
+{"text": "Write a Python decorator that caches function results."}
+{"text": "Implement binary search in Python iteratively and recursively."}
+{"text": "Write a Python script to download all images from a URL."}
+{"text": "Create a Python context manager for timing code execution."}
+{"text": "Implement a queue using two stacks in Python."}
+{"text": "Write a Python function to find the longest palindromic substring."}
+{"text": "Implement merge sort in Python."}
+{"text": "Write a Python function to check if a string is a valid palindrome."}
+{"text": "Create a simple REST API client in Python using requests."}
+{"text": "Write a Python script to parse a CSV file and compute statistics."}
+{"text": "Implement a trie data structure in Python."}
+{"text": "Write a function to compute edit distance between two strings."}
+{"text": "Implement a simple HTTP server in Python without frameworks."}
+{"text": "Write a Python function to flatten a nested dictionary."}
+{"text": "Create a Python iterator that yields prime numbers."}
+{"text": "Implement the Singleton pattern in Python."}
+{"text": "Write a Python function to detect cycles in a directed graph."}
+{"text": "Implement a simple pub-sub event system in Python."}
+{"text": "Write Python code to solve the knapsack problem using dynamic programming."}
+{"text": "Create a Python class for a basic neural network with backpropagation."}
+{"text": "Write a Python function to find the median of two sorted arrays."}
+{"text": "Implement topological sorting in Python."}
+{"text": "Write a Python script to monitor CPU and memory usage."}
+{"text": "Create a Python decorator for retrying failed function calls."}
+{"text": "Write a SQL query to find duplicate emails in a users table."}
+{"text": "Write a SQL query to compute running total of sales by date."}
+{"text": "Design a database schema for an e-commerce platform."}
+{"text": "Write a SQL query to find employees earning more than their managers."}
+{"text": "Write a SQL query to pivot rows to columns."}
+{"text": "Write a query to find the second highest salary in each department."}
+{"text": "Write a CTE to compute recursive organizational hierarchy."}
+{"text": "Write a SQL query to compare current and previous month sales."}
+{"text": "Design a normalized schema for a library management system."}
+{"text": "Write a query to find customers who purchased all products in a category."}
+{"text": "Write a SQL query to compute moving average over 7 days."}
+{"text": "Design a database for a social media platform with posts and comments."}
+{"text": "Write a query to find orphaned records across two tables."}
+{"text": "Write a SQL query to calculate customer lifetime value."}
+{"text": "Write a query to partition data by date ranges."}
+{"text": "Design a database for a ride-sharing application."}
+{"text": "Write a SQL query to find frequently bought together products."}
+{"text": "Write a query to compute cohort retention analysis."}
+{"text": "Write a SQL query to find gaps in sequential numbers."}
+{"text": "Write a query to aggregate data into weekly buckets."}
+{"text": "Prove that the square root of 2 is irrational."}
+{"text": "Solve the system of equations: 2x + 3y = 7, 4x - y = 5."}
+{"text": "What is the probability of getting exactly 3 heads in 5 coin flips?"}
+{"text": "Find the derivative of f(x) = x^3 * ln(x)."}
+{"text": "Compute the integral of e^x * sin(x) dx."}
+{"text": "Prove that there are infinitely many prime numbers."}
+{"text": "Solve the recurrence relation T(n) = 2T(n/2) + n."}
+{"text": "Find the eigenvalues of the matrix [[2, 1], [1, 2]]."}
+{"text": "What is the sum of the first 100 natural numbers?"}
+{"text": "Explain Bayes theorem with a concrete example."}
+{"text": "Compute the determinant of a 3x3 matrix using cofactor expansion."}
+{"text": "Prove the triangle inequality for real numbers."}
+{"text": "Solve the differential equation dy/dx = y * cos(x)."}
+{"text": "Find the limit of (1 + 1/n)^n as n approaches infinity."}
+{"text": "Explain the pigeonhole principle with examples."}
+{"text": "Compute the GCD of 1234 and 5678 using Euclid algorithm."}
+{"text": "What is the expected value of a fair six-sided die roll?"}
+{"text": "Prove that the sum of angles in a triangle is 180 degrees."}
+{"text": "Solve the congruence 3x ≡ 5 (mod 7)."}
+{"text": "Find the Taylor series expansion of e^x around x=0."}
+{"text": "Explain the bias-variance tradeoff in machine learning."}
+{"text": "What is the difference between bagging and boosting?"}
+{"text": "How does dropout regularization work in neural networks?"}
+{"text": "Explain the attention mechanism in transformer models."}
+{"text": "What is the difference between L1 and L2 regularization?"}
+{"text": "Describe how GANs work and their training process."}
+{"text": "Explain the concept of embedding in NLP."}
+{"text": "How does k-means clustering initialize centroids?"}
+{"text": "Explain the forward and backward pass in a fully connected network."}
+{"text": "What is the role of the softmax function in classification?"}
+{"text": "Describe how batch normalization works during training and inference."}
+{"text": "Explain the difference between supervised, unsupervised, and reinforcement learning."}
+{"text": "How does spectral clustering work?"}
+{"text": "Explain the concept of position encoding in transformers."}
+{"text": "What is the difference between cross-entropy and KL divergence?"}
+{"text": "Describe how to train a word2vec model."}
+{"text": "Explain the problem of catastrophic forgetting in continual learning."}
+{"text": "How does beam search work in sequence generation?"}
+{"text": "Describe the architecture of a diffusion model."}
+{"text": "Explain how gradient clipping prevents exploding gradients."}
+{"text": "Design a URL shortening service like TinyURL."}
+{"text": "Design a distributed key-value store."}
+{"text": "Design a real-time chat application."}
+{"text": "Design a content delivery network (CDN)."}
+{"text": "Design a rate limiter for an API."}
+{"text": "Design a web crawler that can scale to billions of pages."}
+{"text": "Design a notification system for millions of users."}
+{"text": "Design a leaderboard for a multiplayer game."}
+{"text": "Design a file storage system like Google Drive."}
+{"text": "Design a recommendation engine for an e-commerce site."}
+{"text": "Design a real-time analytics dashboard."}
+{"text": "Design a distributed logging system."}
+{"text": "Design a parking lot management system."}
+{"text": "Design a hotel reservation system."}
+{"text": "Design an API gateway for microservices."}
+{"text": "Design a distributed task scheduler."}
+{"text": "Design a caching layer for a database-backed application."}
+{"text": "Design a payment processing system with idempotency."}
+{"text": "Design a search autocomplete system."}
+{"text": "Design a distributed transaction system with two-phase commit."}
+{"text": "Write a short poem about the night sky."}
+{"text": "Describe a world where time flows backward."}
+{"text": "Write a conversation between a human and an AI that gained consciousness."}
+{"text": "Compose a limerick about a programmer."}
+{"text": "Write an opening paragraph for a mystery novel set in a library."}
+{"text": "Describe the taste of rain in poetic language."}
+{"text": "Write a short dialogue between two stars in the night sky."}
+{"text": "Create a haiku about debugging code."}
+{"text": "Write a story about a painter who can enter their paintings."}
+{"text": "Describe a sunset from the perspective of a mountain."}
+{"text": "Write a letter from Mars to Earth."}
+{"text": "Compose a short fable about patience."}
+{"text": "Write a description of a city heard from its sounds alone."}
+{"text": "Create a dialogue between fire and water."}
+{"text": "Write about a library where books contain memories instead of words."}
+{"text": "Describe the feeling of discovering something new."}
+{"text": "Write a short story about a clockmaker who builds impossible clocks."}
+{"text": "Compose a letter from a tree to a bird."}
+{"text": "Write a one-paragraph story about the last book in existence."}
+{"text": "Describe a dream in which you can breathe underwater."}
+{"text": "What causes the seasons on Earth?"}
+{"text": "Explain the greenhouse effect in simple terms."}
+{"text": "What is the difference between prokaryotic and eukaryotic cells?"}
+{"text": "How does a bill become a law in the United States?"}
+{"text": "What is the theory of plate tectonics?"}
+{"text": "Explain the concept of supply and demand in economics."}
+{"text": "What is the difference between weather and climate?"}
+{"text": "How does vaccination work to prevent diseases?"}
+{"text": "What is the origin of the Moon according to current scientific theories?"}
+{"text": "Explain how photosynthesis converts sunlight into energy."}
+{"text": "What caused the fall of the Roman Empire?"}
+{"text": "How do black holes form and what happens near their event horizon?"}
+{"text": "What is the difference between DNA and RNA?"}
+{"text": "Explain how the stock market works."}
+{"text": "What was the Industrial Revolution and how did it change society?"}
+{"text": "How does a WiFi network transmit data wirelessly?"}
+{"text": "What are renewable energy sources and why are they important?"}
+{"text": "Explain the process of natural selection."}
+{"text": "What is the water cycle and why is it important?"}
+{"text": "How does encryption protect data on the internet?"}
+{"text": "Explain closures in JavaScript with examples."}
+{"text": "Write a React component for a searchable dropdown."}
+{"text": "What is the difference between var, let, and const in JavaScript?"}
+{"text": "Write a JavaScript function to deep clone an object."}
+{"text": "Explain how the event loop works in Node.js."}
+{"text": "Write a Vue 3 composable for handling form validation."}
+{"text": "What are JavaScript Promises and how do they work?"}
+{"text": "Write a CSS grid layout for a responsive dashboard."}
+{"text": "Explain the virtual DOM in React."}
+{"text": "Write a JavaScript debounce function."}
+{"text": "Create a custom React hook for fetching data."}
+{"text": "What is the difference between localStorage and sessionStorage?"}
+{"text": "Write a TypeScript type for a Redux action."}
+{"text": "Explain how CSS specificity works."}
+{"text": "Write a JavaScript function to group an array of objects by key."}
+{"text": "Create a simple counter using React hooks."}
+{"text": "What is the JavaScript event delegation pattern?"}
+{"text": "Write a Node.js middleware for authentication."}
+{"text": "Explain the difference between controlled and uncontrolled components in React."}
+{"text": "Write a JavaScript function to throttle API calls."}
+{"text": "Explain how Dijkstra's algorithm works with an example."}
+{"text": "Compare quick sort and merge sort in terms of time and space complexity."}
+{"text": "Explain the A* search algorithm for pathfinding."}
+{"text": "What is dynamic programming and when should you use it?"}
+{"text": "Explain the Floyd-Warshall algorithm for all-pairs shortest paths."}
+{"text": "How does the Knuth-Morris-Pratt string matching algorithm work?"}
+{"text": "Explain the concept of a Bloom filter and its applications."}
+{"text": "What is the Union-Find data structure and how does path compression work?"}
+{"text": "Explain how a consistent hashing ring works."}
+{"text": "Describe the algorithm for finding connected components in a graph."}
+{"text": "Explain the Huffman coding algorithm for data compression."}
+{"text": "How does the RSA encryption algorithm work?"}
+{"text": "Explain the simplex method for linear programming."}
+{"text": "What is the difference between BFS and DFS?"}
+{"text": "Explain the concept of locality-sensitive hashing."}
+{"text": "How does the PageRank algorithm compute importance scores?"}
+{"text": "Describe the algorithm for generating all permutations of a set."}
+{"text": "Explain how the Lempel-Ziv compression algorithm works."}
+{"text": "What is the Ford-Fulkerson method for maximum flow?"}
+{"text": "Explain how simulated annealing works for optimization problems."}
+{"text": "Explain Newton's three laws of motion with examples."}
+{"text": "What is Einstein's theory of special relativity?"}
+{"text": "Describe the standard model of particle physics."}
+{"text": "What is the difference between fission and fusion in nuclear physics?"}
+{"text": "Explain the concept of entropy in thermodynamics."}
+{"text": "How does the double-slit experiment demonstrate wave-particle duality?"}
+{"text": "What is the uncertainty principle in quantum mechanics?"}
+{"text": "Explain the Doppler effect with examples from sound and light."}
+{"text": "Describe how an MRI machine works using magnetic resonance."}
+{"text": "What is the cosmological redshift and what does it tell us about the universe?"}
+{"text": "Explain how a laser works, from population inversion to stimulated emission."}
+{"text": "What is Schrodinger's cat thought experiment trying to demonstrate?"}
+{"text": "Describe the life cycle of a star from formation to death."}
+{"text": "Explain Faraday's law of electromagnetic induction."}
+{"text": "What is the difference between conductors, semiconductors, and insulators?"}
+{"text": "How does the Large Hadron Collider accelerate and collide particles?"}
+{"text": "Explain the concept of dark matter and dark energy."}
+{"text": "What is the principle of conservation of energy?"}
+{"text": "Describe how superconductivity works at low temperatures."}
+{"text": "Explain the Pauli exclusion principle and its consequences for matter."}
+{"text": "Explain the Git branching strategy for continuous deployment."}
+{"text": "What is the difference between a merge and a rebase in Git?"}
+{"text": "Write a GitHub Actions workflow for CI/CD."}
+{"text": "Explain how Kubernetes manages container orchestration."}
+{"text": "Write a Terraform script to provision an AWS EC2 instance."}
+{"text": "What is the difference between blue-green and canary deployment?"}
+{"text": "Write a Docker Compose file for a web app with a database."}
+{"text": "Explain how to set up a reverse proxy with Nginx."}
+{"text": "Write a bash script to back up a PostgreSQL database."}
+{"text": "What is the difference between a git merge conflict and how to resolve it?"}
+{"text": "Write an Ansible playbook to configure a web server."}
+{"text": "Explain how Prometheus and Grafana work for monitoring."}
+{"text": "Write a git pre-commit hook to run tests."}
+{"text": "What is the difference between Docker volumes and bind mounts?"}
+{"text": "Write a Makefile for a Python project with test and lint targets."}
+{"text": "Explain how to set up a VPN tunnel."}
+{"text": "Write a script to rotate log files on Linux."}
+{"text": "What is infrastructure as code and what are its benefits?"}
+{"text": "Write a systemd service file for a Python application."}
+{"text": "Translate 'Good morning, how was your sleep?' to French."}
+{"text": "Translate 'Where is the nearest train station?' to German."}
+{"text": "Translate 'I would like to order two coffees please.' to Italian."}
+{"text": "Translate 'Thank you for your hospitality.' to Spanish."}
+{"text": "Translate 'Can you help me find this address?' to Japanese."}
+{"text": "Translate 'What time does the museum open?' to Mandarin Chinese."}
+{"text": "Translate 'This food is delicious!' to Korean."}
+{"text": "Translate 'How much does this cost?' to Arabic."}
+{"text": "Translate 'Please write down your phone number.' to Russian."}
+{"text": "Translate 'I am allergic to peanuts.' to Portuguese."}
+{"text": "Translate 'It is a beautiful day today.' to Dutch."}
+{"text": "Translate 'Could you repeat that more slowly?' to Thai."}
+{"text": "Translate 'What is your name and where are you from?' to Hindi."}
+{"text": "Translate 'I need to go to the airport.' to Turkish."}
+{"text": "Translate 'Happy birthday to you!' to Swedish."}
+{"text": "Translate 'Please call a doctor immediately.' to Polish."}
+{"text": "Translate 'How long does it take to get there?' to Greek."}
+{"text": "Translate 'Is there a vegetarian restaurant nearby?' to Vietnamese."}
+{"text": "Translate 'The view from here is spectacular.' to Hebrew."}
+{"text": "Translate 'I will meet you at the cafe at 3 PM.' to Bengali."}
+{"text": "Explain the difference between correlation and causation with examples."}
+{"text": "How do you handle missing values in a dataset?"}
+{"text": "What is feature engineering and why is it important?"}
+{"text": "Explain the bias introduced by survivorship bias in data analysis."}
+{"text": "How does principal component analysis work for dimensionality reduction?"}
+{"text": "What is the difference between Type I and Type II errors in statistics?"}
+{"text": "Explain how to detect and handle outliers in a dataset."}
+{"text": "What is A/B testing and how do you determine statistical significance?"}
+{"text": "How does the chi-squared test work for independence?"}
+{"text": "What is the difference between one-hot encoding and label encoding?"}
+{"text": "Explain how to handle imbalanced datasets in classification."}
+{"text": "What is the Central Limit Theorem and why is it important?"}
+{"text": "Describe the process of data cleaning for a real-world dataset."}
+{"text": "How does t-SNE work for visualizing high-dimensional data?"}
+{"text": "Explain the concept of p-hacking and how to avoid it."}
+{"text": "What is the difference between bag of words and TF-IDF?"}
+{"text": "Explain the Elbow method for determining optimal k in k-means."}
+{"text": "How do you evaluate the performance of a regression model?"}
+{"text": "Explain what selection bias is and how it affects model performance."}
+{"text": "What is the OWASP Top 10 and why is it important?"}
+{"text": "Explain how SQL injection attacks work and how to prevent them."}
+{"text": "What is cross-site scripting (XSS) and how can it be mitigated?"}
+{"text": "Explain the principles of zero-trust security architecture."}
+{"text": "How does OAuth 2.0 work for API authentication?"}
+{"text": "What is a man-in-the-middle attack and how to defend against it?"}
+{"text": "Explain HTTPS and TLS handshake in detail."}
+{"text": "What are JSON Web Tokens and how are they used?"}
+{"text": "Describe how to secure a REST API against common attacks."}
+{"text": "Explain how password hashing should be implemented securely."}
+{"text": "What is a DDoS attack and what mitigation strategies exist?"}
+{"text": "Describe the principle of least privilege in security."}
+{"text": "How does two-factor authentication improve security?"}
+{"text": "Explain what a CSRF attack is and how to prevent it."}
+{"text": "What are the security implications of using public WiFi?"}
+{"text": "Describe how to securely store API keys and secrets."}
+{"text": "What is a buffer overflow attack and how does it work?"}
+{"text": "Explain the concept of defense in depth in cybersecurity."}
+{"text": "How does SSL certificate validation work in a browser?"}
+{"text": "Design a RESTful API for a blogging platform."}
+{"text": "What are GraphQL subscriptions and how do they differ from REST?"}
+{"text": "Design an API for a real-time stock market ticker."}
+{"text": "How do you handle API versioning?"}
+{"text": "Write an OpenAPI specification for a user management API."}
+{"text": "What is gRPC and how does it compare to REST?"}
+{"text": "Design an API for a food delivery service."}
+{"text": "How do you implement rate limiting for an API?"}
+{"text": "Write a GraphQL schema for a social media application."}
+{"text": "What is the difference between SOAP and REST?"}
+{"text": "Design an API for a flight booking system."}
+{"text": "How do you document an API effectively?"}
+{"text": "Write a WebSocket API specification for a chat application."}
+{"text": "What are webhooks and how are they different from polling?"}
+{"text": "Design a paginated API that handles millions of records."}
+{"text": "How do you handle error responses consistently in an API?"}
+{"text": "Design an API for a music streaming service."}
+{"text": "What is HATEOAS and how does it relate to REST?"}
+{"text": "Design an API for a task management application."}
+{"text": "How do you implement idempotency in API endpoints?"}
+{"text": "What is the difference between ACID and BASE in databases?"}
+{"text": "Explain how blockchain consensus mechanisms work."}
+{"text": "Write a function to check if a number is a perfect square."}
+{"text": "Describe the CAP theorem in distributed systems."}
+{"text": "How does git bisect help find bugs?"}
+{"text": "Explain the concept of technical debt and how to manage it."}
+{"text": "What is functional programming and what are its benefits?"}
+{"text": "Write a script to monitor disk usage and send alerts."}
+{"text": "Explain how to design a fault-tolerant system."}
+{"text": "What are the SOLID principles in object-oriented design?"}
+{"text": "How does WebRTC enable peer-to-peer communication?"}
+{"text": "Explain the concept of idempotence in distributed systems."}
+{"text": "Write a function to perform matrix multiplication in Python."}
+{"text": "Describe how circuit breakers work in microservices."}
+{"text": "What is event sourcing and when would you use it?"}
+{"text": "Explain the difference between horizontal and vertical scaling."}
+{"text": "How does a load balancer distribute traffic?"}
+{"text": "Write a regular expression to validate email addresses."}
+{"text": "Explain how sharding works in databases."}
+{"text": "What is the CQRS pattern and what problems does it solve?"}
+{"text": "Describe how to implement a retry mechanism with exponential backoff."}
+{"text": "How does Docker networking work between containers?"}
+{"text": "Explain what serverless computing is and its tradeoffs."}
+{"text": "Write a Python script to scrape a website and extract data."}
+{"text": "What is the difference between TCP and UDP in networking?"}
+{"text": "Explain how a CDN delivers content faster."}
+{"text": "How does autoscaling work in cloud computing?"}
+{"text": "Write a function to compute SHA256 hash of a file."}
+{"text": "Describe the actor model in concurrent computing."}
+{"text": "What is a message queue and when would you use one?"}
+{"text": "Explain the Saga pattern for distributed transactions."}
+{"text": "How does a service mesh like Istio work?"}
+{"text": "Write a Python script to detect faces in an image."}
+{"text": "What is the difference between declarative and imperative programming?"}
+{"text": "Explain how garbage collection works in Go."}
+{"text": "Write a function to transpose a matrix in place."}
+{"text": "Describe the observer design pattern with examples."}
+{"text": "How does NAT traversal work for peer-to-peer connections?"}
+{"text": "What is the difference between WPA2 and WPA3?"}
+{"text": "Explain how to optimize a database query using indexes."}
+{"text": "Explain the concept of polymorphism in computer science."}
+{"text": "Explain the concept of polymorphism in software engineering."}
+{"text": "Explain the concept of polymorphism in machine learning."}
+{"text": "Explain the concept of encapsulation in computer science."}
+{"text": "Explain the concept of encapsulation in software engineering."}
+{"text": "Explain the concept of encapsulation in machine learning."}
+{"text": "Explain the concept of inheritance in computer science."}
+{"text": "Explain the concept of inheritance in software engineering."}
+{"text": "Explain the concept of inheritance in machine learning."}
+{"text": "Explain the concept of abstraction in computer science."}
+{"text": "Explain the concept of abstraction in software engineering."}
+{"text": "Explain the concept of abstraction in machine learning."}
+{"text": "Explain the concept of recursion in computer science."}
+{"text": "Explain the concept of recursion in software engineering."}
+{"text": "Explain the concept of recursion in machine learning."}
+{"text": "Explain the concept of iteration in computer science."}
+{"text": "Explain the concept of iteration in software engineering."}
+{"text": "Explain the concept of iteration in machine learning."}
+{"text": "Explain the concept of caching in computer science."}
+{"text": "Explain the concept of caching in software engineering."}
+{"text": "Explain the concept of caching in machine learning."}
+{"text": "Explain the concept of memoization in computer science."}
+{"text": "Explain the concept of memoization in software engineering."}
+{"text": "Explain the concept of memoization in machine learning."}
+{"text": "Explain the concept of concurrency in computer science."}
+{"text": "Explain the concept of concurrency in software engineering."}
+{"text": "Explain the concept of concurrency in machine learning."}
+{"text": "Explain the concept of parallelism in computer science."}
+{"text": "Explain the concept of parallelism in software engineering."}
+{"text": "Explain the concept of parallelism in machine learning."}
+{"text": "Explain the concept of serialization in computer science."}
+{"text": "Explain the concept of serialization in software engineering."}
+{"text": "Write a Python function to find the k-th largest element in an unsorted array."}
+{"text": "Write a function to reverse a linked list in place."}
+{"text": "Implement a balanced parentheses checker using a stack."}
+{"text": "Write a Python function to find all subsets of a set."}
+{"text": "Implement a function to rotate a matrix 90 degrees clockwise."}
+{"text": "Write a function to find the intersection of two sorted arrays."}
+{"text": "Implement a least recently used (LRU) cache with O(1) operations."}
+{"text": "Write a Python function to check if two strings are anagrams."}
+{"text": "Implement a function to find the maximum subarray sum (Kadane's algorithm)."}
+{"text": "Write a function to determine if a binary tree is a valid BST."}
+{"text": "Implement a priority queue using a binary heap."}
+{"text": "Write a Python decorator that logs function arguments and return values."}
+{"text": "Implement a rate limiter in Python using a sliding window."}
+{"text": "Write a function to find all prime numbers up to N using the Sieve of Eratosthenes."}
+{"text": "Implement a deep copy function that handles nested objects and circular references."}
+{"text": "Write a Python iterator that yields all permutations of a list."}
+{"text": "Implement a trie data structure with insert, search, and prefix search."}
+{"text": "Write a function to convert a string to an integer without using int()."}
+{"text": "Implement a thread-safe bounded buffer (producer-consumer)."}
+{"text": "Write a Python async function to fetch multiple URLs concurrently."}
+{"text": "Implement a function to find the topological ordering of a DAG."}
+{"text": "Write a function to compress a string using run-length encoding."}
+{"text": "Implement a set data structure using a hash table with open addressing."}
+{"text": "Write a Python function to compute the power set of a list."}
+{"text": "Implement a function to find the longest increasing subsequence."}
+{"text": "Write a function to detect if a linked list has a cycle."}
+{"text": "Implement a cache decorator with TTL expiration in Python."}
+{"text": "Write a Python class for a simple neural network with one hidden layer."}
+{"text": "Implement the Fisher-Yates shuffle algorithm in Python."}
+{"text": "Write a function to compute the edit distance between two strings using DP."}
+{"text": "Implement a Python context manager that measures and logs execution time."}
+{"text": "Write a function to merge k sorted lists efficiently."}
+{"text": "Implement a bloom filter with add and check operations."}
+{"text": "Write a Python function to find the shortest path in a weighted graph."}
+{"text": "Implement a job scheduler that runs tasks at specified intervals."}
+{"text": "Write a function to validate a binary search tree iteratively."}
+{"text": "Implement an autocomplete system using a trie."}
+{"text": "Write a Python generator that yields values from the Collatz sequence."}
+{"text": "Implement a custom Python class that behaves like a list with slicing."}
+{"text": "Write a function to find all strongly connected components in a graph."}
+{"text": "Implement a dependency resolver in Python for a package manager."}
+{"text": "Write a Python metaclass example and explain when to use metaclasses."}
+{"text": "Implement soundex phonetic algorithm in Python."}
+{"text": "Write a function to compute the convex hull of a set of points."}
+{"text": "Implement a backtracking solver for the N-Queens problem."}
+{"text": "Write a Python function to parse a simple arithmetic expression tree."}
+{"text": "Implement a memory-mapped file reader in Python."}
+{"text": "Write a function to compute the longest common substring efficiently."}
+{"text": "Implement a circular buffer with fixed capacity in Python."}
+{"text": "Write a Python script to find duplicate files in a directory tree."}
+{"text": "Explain the architectural differences between ResNet and DenseNet."}
+{"text": "How does the GELU activation function differ from ReLU and ELU?"}
+{"text": "Describe how LayerNorm differs from BatchNorm in transformer models."}
+{"text": "What is the purpose of the temperature parameter in softmax?"}
+{"text": "Explain how gradient checkpointing reduces memory usage in training."}
+{"text": "What is the difference between sparse and dense attention in transformers?"}
+{"text": "Describe how the AdamW optimizer improves over Adam."}
+{"text": "How does teacher forcing work in sequence-to-sequence models?"}
+{"text": "Explain the concept of mixture of experts in large language models."}
+{"text": "What is rotary position embedding (RoPE) and why is it used?"}
+{"text": "Describe how group query attention works in LLMs."}
+{"text": "How does speculative decoding speed up text generation?"}
+{"text": "Explain the difference between pre-norm and post-norm architectures."}
+{"text": "What is the swish activation function and why is it effective?"}
+{"text": "Describe how knowledge distillation works for model compression."}
+{"text": "How does weight tying work in transformer language models?"}
+{"text": "Explain the concept of KV cache in transformer inference."}
+{"text": "What is the difference between FP16, BF16, and INT8 training?"}
+{"text": "Describe how LoRA fine-tuning modifies model weights."}
+{"text": "How does FlashAttention improve attention computation efficiency?"}
+{"text": "Explain the training objective of BERT vs GPT models."}
+{"text": "What is the role of the cross-attention layer in encoder-decoder models?"}
+{"text": "Describe how neural architecture search works."}
+{"text": "How does contrastive learning learn representations without labels?"}
+{"text": "Explain the difference between variational inference and MCMC."}
+{"text": "Prove that the halting problem is undecidable using reduction."}
+{"text": "Explain why SAT is NP-complete and how 3-SAT reduces to it."}
+{"text": "What is the difference between P, NP, NP-complete, and NP-hard?"}
+{"text": "Prove that if P = NP, then all NP problems can be solved in polynomial time."}
+{"text": "Explain the Church-Turing thesis and its implications."}
+{"text": "What is the difference between a Turing machine and a finite automaton?"}
+{"text": "Describe the relationship between regular languages and finite automata."}
+{"text": "Explain the pumping lemma for regular languages with an example."}
+{"text": "How does the Cook-Levin theorem prove SAT is NP-complete?"}
+{"text": "What is the difference between decidability and recognizability?"}
+{"text": "Explain the master theorem for solving recurrence relations."}
+{"text": "Prove that every language decided by a nondeterministic TM is decidable."}
+{"text": "What is the time hierarchy theorem and what does it imply?"}
+{"text": "Describe the relationship between complexity classes BPP and P."}
+{"text": "Explain the concept of oracle machines in complexity theory."}
+{"text": "Prove that the sample variance is an unbiased estimator of population variance."}
+{"text": "What is the difference between a confidence interval and a credible interval?"}
+{"text": "Explain the Neyman-Pearson lemma for hypothesis testing."}
+{"text": "How does the bootstrap method estimate standard errors?"}
+{"text": "Describe the relationship between Pearson and Spearman correlation."}
+{"text": "What is the difference between frequentist and Bayesian statistics?"}
+{"text": "Explain the law of large numbers and the central limit theorem relationship."}
+{"text": "How does the Kolmogorov-Smirnov test compare two distributions?"}
+{"text": "Describe what a p-value actually means and common misconceptions."}
+{"text": "What is the difference between L1 and L2 regularization in regression?"}
+{"text": "Explain how maximum likelihood estimation works with an example."}
+{"text": "Describe the Expectation-Maximization algorithm for latent variable models."}
+{"text": "What is the Cramér-Rao lower bound and what does it tell us?"}
+{"text": "Explain the concept of sufficiency in statistical inference."}
+{"text": "How does the Metropolis-Hastings algorithm generate samples?"}
+{"text": "Write a Java program to demonstrate the factory pattern."}
+{"text": "Implement a thread-safe blocking queue in Java."}
+{"text": "Write a Java method to find the maximum sum path in a binary tree."}
+{"text": "Explain how the Java memory model handles visibility between threads."}
+{"text": "Write a Java lambda expression to filter and map a stream."}
+{"text": "Implement the producer-consumer pattern in Java using wait/notify."}
+{"text": "Write a Java function to check if a string contains only unique characters."}
+{"text": "Describe how Java streams process data lazily."}
+{"text": "Write a Java generic method that finds the maximum in a collection."}
+{"text": "Explain the difference between ConcurrentHashMap and synchronized HashMap."}
+{"text": "Explain the difference between HTTP cookies and local storage."}
+{"text": "How does QUIC protocol improve over TCP for web traffic?"}
+{"text": "Describe the WebSocket handshake and frame format."}
+{"text": "What is the difference between XSS and CSRF?"}
+{"text": "Explain how Content Security Policy prevents XSS attacks."}
+{"text": "How does CORS work and what headers are involved?"}
+{"text": "Describe the HTTP/2 multiplexing mechanism."}
+{"text": "What is the difference between gRPC streaming and WebSockets?"}
+{"text": "Explain how Service Workers enable offline web applications."}
+{"text": "How does the WebRTC signaling process establish a connection?"}
+{"text": "Write a SQL query to find the most recent order for each customer."}
+{"text": "Write a query to compute a cumulative sum of sales by month."}
+{"text": "Write a SQL query using a recursive CTE to traverse a tree hierarchy."}
+{"text": "Design a database schema for a multi-tenant SaaS application."}
+{"text": "Write a query to find products that have never been ordered."}
+{"text": "Write a SQL query to detect consecutive days of user activity."}
+{"text": "Write a query using a lateral join to compute top-N per category."}
+{"text": "Design a database schema for a time-series data storage system."}
+{"text": "Write a SQL query to compare row counts between two tables efficiently."}
+{"text": "Write a query to compute year-over-year growth with window functions."}
+{"text": "Explain the differences between RAID 0, 1, 5, 6, and 10."}
+{"text": "How does virtual memory work with page tables and TLB?"}
+{"text": "Describe the MESI cache coherence protocol."}
+{"text": "What is the difference between NUMA and SMP architectures?"}
+{"text": "Explain how a CPU branch predictor works."}
+{"text": "Describe how an operating system handles a page fault."}
+{"text": "What is the difference between TUNA and TUN network interfaces?"}
+{"text": "Explain how eBPF works for kernel observability."}
+{"text": "Describe the Linux process scheduler's CFS algorithm."}
+{"text": "How does the TCP three-way handshake establish a connection?"}
+{"text": "How does a certificate authority issue and revoke SSL certificates?"}
+{"text": "Explain the differences between WEP, WPA, WPA2, and WPA3."}
+{"text": "How does a VPN tunnel encapsulate and encrypt traffic?"}
+{"text": "Describe the Signal Protocol for end-to-end encryption."}
+{"text": "What is the difference between black-box and white-box fuzzing?"}
+{"text": "Find the derivative of the softmax function with respect to its inputs."}
+{"text": "Compute the Jacobian matrix of a neural network layer output."}
+{"text": "Prove that the intersection of two convex sets is convex."}
+{"text": "Derive the gradient of the cross-entropy loss function."}
+{"text": "Show that the sum of two independent Poisson random variables is Poisson."}
+{"text": "Prove that a symmetric matrix has real eigenvalues."}
+{"text": "Compute the singular value decomposition of a 2x2 matrix."}
+{"text": "Derive the backpropagation equations for a fully connected layer."}
+{"text": "Prove that the KL divergence is always non-negative."}
+{"text": "Derive the update rule for gradient descent on a quadratic function."}
+{"text": "Explain how quantum superposition differs from classical probability."}
+{"text": "Describe the EPR paradox and what it implies about quantum mechanics."}
+{"text": "How does quantum decoherence explain the measurement problem?"}
+{"text": "What is the difference between bosons and fermions?"}
+{"text": "Explain how the Higgs mechanism gives mass to particles."}
+{"text": "Describe how a SQUID detects magnetic fields using quantum effects."}
+{"text": "What is the Casimir effect and how does it demonstrate quantum vacuum energy?"}
+{"text": "How does neutrino oscillation imply nonzero neutrino mass?"}
+{"text": "Explain the difference between quantum teleportation and quantum entanglement."}
+{"text": "Describe how a quantum dot works as an artificial atom."}
+{"text": "Write a Rust function to read a file line by line and count words."}
+{"text": "Write a Go program to implement a simple HTTP server."}
+{"text": "Write a C function to reverse a string in place without allocation."}
+{"text": "Write a C++ template function to find the maximum in a container."}
+{"text": "Write a Rust macro that generates a builder pattern implementation."}
+{"text": "Write a Go interface for a cache with Get, Set, and Delete methods."}
+{"text": "Write a C program to implement a simple memory allocator (malloc/free)."}
+{"text": "Write a C++ RAII wrapper for a file handle."}
+{"text": "Write a Rust program that demonstrates ownership and borrowing."}
+{"text": "Write a Go unit test using table-driven tests."}
+{"text": "How do you implement early stopping in PyTorch training?"}
+{"text": "Write a PyTorch DataLoader for a custom image dataset."}
+{"text": "Explain how to set the learning rate schedule for transformer training."}
+{"text": "How do you load a partial pretrained model checkpoint in PyTorch?"}
+{"text": "Write a PyTorch training loop with gradient accumulation."}
+{"text": "How would you debug a training run where loss is not decreasing?"}
+{"text": "Explain how to use mixed precision training in PyTorch."}
+{"text": "Write a PyTorch module for multi-head attention."}
+{"text": "How do you implement weight decay correctly in AdamW?"}
+{"text": "Explain how to profile GPU memory usage during PyTorch training."}
+{"text": "Design a time-series database for monitoring metrics."}
+{"text": "Design a distributed queue system with exactly-once semantics."}
+{"text": "Design a global distributed database with multi-region replication."}
+{"text": "Design a video transcoding pipeline at scale."}
+{"text": "Design a distributed lock service for coordinating microservices."}
+{"text": "Design a photo storage system with automatic backup and sync."}
+{"text": "Design a multiplayer game server with state synchronization."}
+{"text": "Design a distributed configuration management system."}
+{"text": "Design a feature flag system for gradual rollouts."}
+{"text": "Design a data pipeline for processing real-time clickstream data."}
