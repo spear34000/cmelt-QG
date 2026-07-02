@@ -273,25 +273,48 @@ class PackedIntLinear(nn.Module):
 
     Supports bits=4 (packed uint4, 2 values/byte) and bits=6,8 (int8/uint8 storage).
     Supports symmetric (absmax) and asymmetric (min-max with zero-point) quantization.
-    Dequantizes to float16 on each forward pass (with caching).
+    Optionally supports AWQ-style activation scaling (awq_scale).
+
+    Backends:
+        - "torch_dequant": dequantize weights via unpack_weight then F.linear.
+          Uses caching if use_dequant_cache=True (legacy behavior).
+        - "torch_int8pack": fused matmul via torch._weight_int8pack_mm.
+          Converts group-wise int8 weight to per-channel format internally.
+          No dequant cache needed. Supported for bits >= 6.
+        - "triton_int8": fused dequant + matmul via Triton kernel (Linux only).
+          Falls back to torch_dequant if Triton unavailable or windows.
     """
 
-    def __init__(self, base: nn.Linear, bits: int, group_size: int = 128, symmetric: bool = True):
+    def __init__(self, base: nn.Linear, bits: int, group_size: int = 128, symmetric: bool = True,
+                 awq_scale: Optional[torch.Tensor] = None,
+                 backend: str = "torch_dequant", use_dequant_cache: bool = False):
         super().__init__()
         self.bits = bits
         self.in_features = base.in_features
         self.out_features = base.out_features
         self.group_size = group_size
         self.symmetric = symmetric
+        self.backend = backend
+        self.use_dequant_cache = use_dequant_cache
+        self._backend_resolved = backend
+
+        w = base.weight.data
+        if awq_scale is not None:
+            w = w * awq_scale.to(w.dtype).unsqueeze(0)
 
         weight_packed, scale, zero_point = pack_weight(
-            base.weight.data, bits=bits, group_size=group_size, symmetric=symmetric)
+            w, bits=bits, group_size=group_size, symmetric=symmetric)
         self.register_buffer("weight_packed", weight_packed)
         self.register_buffer("scale", scale)
         if zero_point is not None:
             self.register_buffer("zero_point", zero_point)
         else:
             self.zero_point = None
+
+        if awq_scale is not None:
+            self.register_buffer("awq_scale", awq_scale.float())
+        else:
+            self.awq_scale = None
 
         if base.bias is not None:
             self.register_buffer("bias", base.bias.data.clone())
@@ -300,20 +323,110 @@ class PackedIntLinear(nn.Module):
 
         self._dequantized_weight = None
 
+        if self._backend_resolved == "torch_int8pack":
+            if not hasattr(torch, "_weight_int8pack_mm"):
+                import warnings
+                warnings.warn("torch._weight_int8pack_mm not available. Falling back to torch_dequant.")
+                self._backend_resolved = "torch_dequant"
+            elif self.bits < 6:
+                import warnings
+                warnings.warn(f"torch_int8pack backend requires bits >= 6, got bits={self.bits}. Falling back to torch_dequant.")
+                self._backend_resolved = "torch_dequant"
+            else:
+                self._build_int8pack_weight()
+
+        if self._backend_resolved == "triton_int8":
+            try:
+                from cmelt.triton_kernels import triton_int8_linear
+                self._triton_func = triton_int8_linear
+            except (ImportError, RuntimeError) as e:
+                import warnings
+                warnings.warn(f"triton_int8 backend unavailable (requires Linux + Triton): {e}. Falling back to torch_dequant.")
+                self._backend_resolved = "torch_dequant"
+
     def _dequantize(self) -> torch.Tensor:
-        if self._dequantized_weight is None:
-            self._dequantized_weight = unpack_weight(
-                self.weight_packed, self.scale, bits=self.bits,
-                group_size=self.group_size, original_in_features=self.in_features,
-                zero_point=self.zero_point)
-        return self._dequantized_weight
+        if self.use_dequant_cache and self._dequantized_weight is not None:
+            return self._dequantized_weight
+        w = unpack_weight(
+            self.weight_packed, self.scale, bits=self.bits,
+            group_size=self.group_size, original_in_features=self.in_features,
+            zero_point=self.zero_point)
+        if self.use_dequant_cache:
+            self._dequantized_weight = w
+        return w
 
     def invalidate_cache(self):
         self._dequantized_weight = None
 
+    def _build_int8pack_weight(self):
+        """Convert group-wise packed int8 weight to per-channel int8 format
+        for torch._weight_int8pack_mm.
+
+        Re-quantizes from group-wise (out, groups, gs) to per-channel
+        (out, in) by incorporating scale/zero_point into the weight values.
+        Uses max-per-channel scale to bound requantization error.
+        """
+        out = self.out_features
+        gs = self.group_size
+        groups = (self.in_features + gs - 1) // gs
+        padded_in = groups * gs
+
+        w_int = self.weight_packed.float().reshape(out, groups, gs)
+        s = self.scale.float().reshape(out, groups)
+
+        if self.zero_point is not None:
+            zp = self.zero_point.float().reshape(out, groups)
+            w_centered = w_int - zp.unsqueeze(-1)
+        else:
+            w_centered = w_int
+
+        scale_pc = s.max(dim=1).values
+        w_adj = w_centered * (s / scale_pc.unsqueeze(1)).unsqueeze(-1)
+        w_adj = w_adj.round().clamp(-128, 127).to(torch.int8)
+        w_adj_2d = w_adj.reshape(out, padded_in)[:, :self.in_features].contiguous()
+
+        self.register_buffer("_weight_int8pack", w_adj_2d)
+        self.register_buffer("_scale_int8pack", scale_pc.to(torch.float16))
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if self._backend_resolved == "triton_int8":
+            return self._forward_triton(x)
+        if self._backend_resolved == "torch_int8pack":
+            return self._forward_int8pack(x)
+        return self._forward_torch(x)
+
+    def _forward_torch(self, x: torch.Tensor) -> torch.Tensor:
         w = self._dequantize()
+        if self.awq_scale is not None:
+            x = x / self.awq_scale.to(x.dtype).unsqueeze(0)
         return F.linear(x, w, self.bias)
+
+    def _forward_int8pack(self, x: torch.Tensor) -> torch.Tensor:
+        if self.awq_scale is not None:
+            x = x / self.awq_scale.to(x.dtype).unsqueeze(0)
+        ndim = x.dim()
+        if ndim == 3:
+            # (batch, seq_len, in_features) -> flatten to 2D for _weight_int8pack_mm
+            b, s, h = x.shape
+            x_2d = x.reshape(b * s, h)
+            y = torch._weight_int8pack_mm(x_2d, self._weight_int8pack, self._scale_int8pack)
+            if self.bias is not None:
+                y = y + self.bias
+            return y.reshape(b, s, -1)
+        elif ndim == 2:
+            y = torch._weight_int8pack_mm(x, self._weight_int8pack, self._scale_int8pack)
+            if self.bias is not None:
+                y = y + self.bias
+            return y
+        else:
+            return F.linear(x, self._weight_int8pack.to(x.dtype) * self._scale_int8pack.unsqueeze(1), self.bias)
+
+    def _forward_triton(self, x: torch.Tensor) -> torch.Tensor:
+        return self._triton_func(
+            x, self.weight_packed, self.scale, self.zero_point,
+            self.awq_scale, self.bias, self.in_features, self.out_features,
+            self.group_size, self.bits, self.symmetric,
+        )
 
     def get_storage_bytes(self) -> int:
         if self.bits == 4:
@@ -322,14 +435,21 @@ class PackedIntLinear(nn.Module):
             weight_bytes = self.weight_packed.numel() * self.weight_packed.element_size()
         scale_bytes = self.scale.numel() * self.scale.element_size()
         zp_bytes = self.zero_point.numel() * self.zero_point.element_size() if self.zero_point is not None else 0
-        return weight_bytes + scale_bytes + zp_bytes
+        scale_awq = self.awq_scale.numel() * self.awq_scale.element_size() if self.awq_scale is not None else 0
+        if self._backend_resolved == "torch_int8pack" and hasattr(self, "_weight_int8pack"):
+            int8p_weight = self._weight_int8pack.numel() * self._weight_int8pack.element_size()
+            int8p_scale = self._scale_int8pack.numel() * self._scale_int8pack.element_size()
+            return int8p_weight + int8p_scale + scale_awq
+        return weight_bytes + scale_bytes + zp_bytes + scale_awq
 
     def extra_repr(self) -> str:
         mode = "asym" if not self.symmetric else "sym"
+        awq = f", awq={self.awq_scale is not None}"
         return (
             f"in_features={self.in_features}, out_features={self.out_features}, "
             f"bits={self.bits}, group_size={self.group_size}, "
-            f"mode={mode}, "
+            f"mode={mode}{awq}, backend={self._backend_resolved}, "
+            f"cache={self.use_dequant_cache}, "
             f"storage_kb={self.get_storage_bytes()/1024:.1f}KB"
         )
 

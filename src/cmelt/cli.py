@@ -307,6 +307,11 @@ def cmd_collect_baseline(args):
         print(f"Warning: {calib_path} not found, using default prompts")
         prompts = get_default_calib_prompts()
 
+    calib_limit = runtime_cfg.get("calib_limit", 0)
+    if calib_limit and calib_limit < len(prompts):
+        prompts = prompts[:calib_limit]
+        print(f"Limited to {calib_limit} calibration prompts.")
+
     print(f"Loaded {len(prompts)} calibration prompts.")
 
     cache = BaselineCache()
@@ -1554,6 +1559,395 @@ def cmd_report(args):
 # ── Phase 3: LoRA Commands ──
 
 
+# ── Phase 4: Activation-Aware Quantization Commands ──
+
+
+def cmd_collect_activations(args):
+    """Collect activation statistics for AWQ quantization."""
+    import transformers as trf
+    from cmelt.model_loader import (
+        load_model_and_tokenizer, get_gpu_name, clear_cuda_cache,
+    )
+    from cmelt.prompts import load_prompts, get_default_calib_prompts
+    from cmelt.activation_stats import (
+        collect_activation_stats, save_activation_stats,
+        summarize_activation_stats,
+    )
+
+    config = load_config(args.config)
+    output_dir = get_output_dir(config)
+    os.makedirs(output_dir, exist_ok=True)
+
+    model_cfg = config.get("model", {})
+    runtime_cfg = config.get("runtime", {})
+    quant_cfg = config.get("quant", {})
+
+    device = runtime_cfg.get("device", "cuda")
+    max_length = runtime_cfg.get("max_length", 512)
+    seed = runtime_cfg.get("seed", 42)
+    gpu_name = get_gpu_name()
+
+    torch.manual_seed(seed)
+    np.random.seed(seed)
+
+    calib_path = config.get("paths", {}).get("calib_prompts", "data/calib_prompts.jsonl")
+    if os.path.exists(calib_path):
+        prompts = load_prompts(calib_path)
+    else:
+        prompts = get_default_calib_prompts()
+
+    calib_limit = runtime_cfg.get("calib_limit", 0)
+    if calib_limit and calib_limit < len(prompts):
+        prompts = prompts[:calib_limit]
+
+    print(f"Model: {model_cfg['id']}")
+    print(f"GPU: {gpu_name}")
+    print(f"Calibration prompts: {len(prompts)}")
+    print(f"Max length: {max_length}")
+
+    print("Loading model...")
+    model, tokenizer = load_model_and_tokenizer(
+        model_id=model_cfg["id"],
+        dtype=model_cfg.get("dtype", "float16"),
+        device_map=model_cfg.get("device_map", "auto"),
+        trust_remote_code=model_cfg.get("trust_remote_code", True),
+        enable_thinking=model_cfg.get("enable_thinking", False),
+        max_length=max_length,
+    )
+    model.eval()
+
+    print("Collecting activation stats...")
+    stats = collect_activation_stats(
+        model, tokenizer, prompts, max_length=max_length, device=device,
+        target_suffixes=quant_cfg.get("target_modules", None),
+        clear_cache=runtime_cfg.get("clear_cuda_cache", True),
+    )
+
+    save_activation_stats(stats, output_dir, prefix="activation_stats")
+
+    summary = summarize_activation_stats(stats)
+    print(f"\nActivation statistics collected for {len(stats)} modules:")
+    for name, s in sorted(summary.items()):
+        print(f"  {name}: {s['num_channels']}ch, "
+              f"mean_abs={s['mean_abs_mean']:.4f}, "
+              f"outliers={s['num_outlier_channels']} ({s['outlier_ratio']*100:.1f}%)")
+
+
+def cmd_awq_verify(args):
+    """Verify a single AWQ configuration."""
+    import transformers as trf
+    from cmelt.model_loader import (
+        load_model_and_tokenizer, get_gpu_name, clear_cuda_cache,
+        reset_peak_memory, get_peak_memory,
+    )
+    from cmelt.prompts import load_prompts, get_default_calib_prompts
+    from cmelt.logits import BaselineCache
+    from cmelt.activation_stats import load_activation_stats
+    from cmelt.awq_quant import (
+        apply_awq_packing, build_channel_protection_model,
+        verify_awq_model,
+    )
+    from cmelt.memory import theoretical_fp16_memory
+
+    config = load_config(args.config)
+    output_dir = get_output_dir(config)
+    os.makedirs(output_dir, exist_ok=True)
+
+    model_cfg = config.get("model", {})
+    runtime_cfg = config.get("runtime", {})
+    quant_cfg = config.get("quant", {})
+
+    device = runtime_cfg.get("device", "cuda")
+    max_length = runtime_cfg.get("max_length", 512)
+    seed = runtime_cfg.get("seed", 42)
+    gpu_name = get_gpu_name()
+
+    torch.manual_seed(seed)
+    np.random.seed(seed)
+
+    awq_cfg = config.get("awq", {})
+    method = awq_cfg.get("method", "awq")
+    bits = quant_cfg.get("bits", 8)
+    group_size = quant_cfg.get("group_size", 32)
+    symmetric = quant_cfg.get("symmetric", False)
+    alpha = awq_cfg.get("alpha", 0.5)
+    module_alpha = awq_cfg.get("module_alpha", None)
+    protect_ratio = awq_cfg.get("protect_ratio", 0.1)
+
+    # Load activation stats
+    stats = load_activation_stats(output_dir, prefix="activation_stats")
+    print(f"Loaded activation stats for {len(stats)} modules.")
+
+    # Baseline cache path
+    cache_path = os.path.join(output_dir, "baseline_cache.pt")
+    if not os.path.exists(cache_path):
+        print(f"Error: baseline cache not found at {cache_path}")
+        print("Run 'collect-baseline' first.")
+        return
+    baseline_cache = BaselineCache.load(cache_path)
+    baseline_ppl = baseline_cache.metadata.get("baseline_ppl", None)
+    valid_tokens = baseline_cache.metadata.get("valid_token_count", 0)
+    print(f"Baseline PPL: {baseline_ppl:.4f}, Valid tokens: {valid_tokens}")
+
+    # Load model
+    print(f"Loading model: {model_cfg['id']}")
+    model, tokenizer = load_model_and_tokenizer(
+        model_id=model_cfg["id"],
+        dtype=model_cfg.get("dtype", "float16"),
+        device_map=model_cfg.get("device_map", "auto"),
+        trust_remote_code=model_cfg.get("trust_remote_code", True),
+        enable_thinking=model_cfg.get("enable_thinking", False),
+        max_length=max_length,
+    )
+    model.eval()
+    fp16_mem = theoretical_fp16_memory(model)
+
+    # Apply AWQ quantization
+    if method == "channel_protect":
+        print(f"Applying channel protection (protect_ratio={protect_ratio})...")
+        replaced = build_channel_protection_model(
+            model, stats, protect_ratio=protect_ratio,
+            bits=bits, group_size=group_size, symmetric=symmetric,
+        )
+    else:
+        ma_str = f", module_alpha={module_alpha}" if module_alpha else ""
+        print(f"Applying AWQ scaling (alpha={alpha}, gs={group_size}{ma_str})...")
+        backend = quant_cfg.get("backend", "torch_dequant")
+        replaced = apply_awq_packing(
+            model, stats, bits=bits, group_size=group_size,
+            symmetric=symmetric, alpha=alpha, module_alpha=module_alpha,
+            backend=backend,
+        )
+    print(f"  Replaced {len(replaced)} modules.")
+
+    # Verify
+    print("Running verification...")
+    metrics = verify_awq_model(model, tokenizer, baseline_cache, baseline_ppl, device)
+
+    mem_ratio = fp16_mem / metrics.get("peak_vram", fp16_mem) if metrics.get("peak_vram", 0) > 0 else 1.0
+
+    print(f"\nAWQ Verification Results:")
+    print(f"  Method: {method}")
+    print(f"  Direct decision cert rate: {metrics['direct_decision_cert_rate']:.6f}")
+    print(f"  Direct decision Wilson lower: {metrics['direct_decision_wilson_lower_95']:.6f}")
+    print(f"  Token agreement: {metrics['token_agreement']:.6f}")
+    print(f"  Token agreement Wilson lower: {metrics['token_agreement_wilson_lower_95']:.6f}")
+    print(f"  Compressed PPL: {metrics['compressed_ppl']:.4f}")
+    print(f"  Baseline PPL: {baseline_ppl:.4f}" if baseline_ppl else "  Baseline PPL: N/A")
+    print(f"  PPL delta: {metrics['ppl_delta']:.4f}")
+    print(f"  Valid tokens: {metrics['valid_token_count']}")
+    print(f"  Flipped tokens: {metrics['flipped_token_count']}")
+    print(f"  Peak VRAM: {metrics.get('peak_vram', 0) / 1024**2:.1f} MB")
+    print(f"  Memory ratio vs FP16: {mem_ratio:.2f}x")
+
+    # Save results
+    results = {
+        "model_id": model_cfg["id"],
+        "gpu_name": gpu_name,
+        "method": method,
+        "bits": bits,
+        "group_size": group_size,
+        "symmetric": symmetric,
+        "alpha": alpha,
+        "module_alpha": module_alpha,
+        "protect_ratio": protect_ratio,
+        "metrics": {k: float(v) if isinstance(v, (torch.Tensor,)) else v for k, v in metrics.items()},
+        "num_replaced_modules": len(replaced),
+        "fp16_memory": fp16_mem,
+    }
+    results_path = os.path.join(output_dir, "awq_verify_results.json")
+    with open(results_path, "w") as f:
+        json.dump(results, f, indent=2, default=str)
+    print(f"\nResults saved to {results_path}")
+
+
+def cmd_awq_sweep(args):
+    """Run AWQ sweep over multiple configs."""
+    import glob
+    import datetime
+    from cmelt.model_loader import (
+        load_model_and_tokenizer, get_gpu_name, clear_cuda_cache,
+    )
+    from cmelt.prompts import load_prompts
+    from cmelt.logits import BaselineCache
+    from cmelt.activation_stats import load_activation_stats
+    from cmelt.awq_quant import (
+        apply_awq_packing, build_channel_protection_model,
+        verify_awq_model,
+    )
+    from cmelt.memory import theoretical_fp16_memory
+
+    config_dir = args.config_dir
+    sweep_output = args.output
+    os.makedirs(sweep_output, exist_ok=True)
+
+    config_files = sorted(glob.glob(os.path.join(config_dir, "*.yaml")))
+    if not config_files:
+        print(f"Error: no YAML configs found in {config_dir}")
+        return
+    print(f"Found {len(config_files)} AWQ configs in {config_dir}")
+
+    # Load first config for model info
+    base_config = load_config(config_files[0])
+    model_cfg = base_config.get("model", {})
+    runtime_cfg = base_config.get("runtime", {})
+    device = runtime_cfg.get("device", "cuda")
+    max_length = runtime_cfg.get("max_length", 512)
+    seed = runtime_cfg.get("seed", 42)
+    torch.manual_seed(seed)
+    np.random.seed(seed)
+    gpu_name = get_gpu_name()
+
+    # Shared baseline cache
+    cache_path = os.path.join(sweep_output, "shared_baseline_cache.pt")
+    if not os.path.exists(cache_path):
+        print(f"Error: baseline cache not found at {cache_path}")
+        print("Run 'collect-baseline' with the first config first.")
+        return
+    baseline_cache = BaselineCache.load(cache_path)
+    baseline_ppl = baseline_cache.metadata.get("baseline_ppl", None)
+    print(f"Baseline PPL: {baseline_ppl:.4f}")
+
+    # Shared activation stats
+    stats_path = os.path.join(os.path.dirname(config_files[0]), "..", os.path.dirname(sweep_output), "activation_stats.pt")
+    stats = None
+
+    # Load model once
+    print(f"Loading model: {model_cfg['id']}")
+    model, tokenizer = load_model_and_tokenizer(
+        model_id=model_cfg["id"],
+        dtype=model_cfg.get("dtype", "float16"),
+        device_map=model_cfg.get("device_map", "auto"),
+        trust_remote_code=model_cfg.get("trust_remote_code", True),
+        enable_thinking=model_cfg.get("enable_thinking", False),
+        max_length=max_length,
+    )
+    model.eval()
+    fp16_mem = theoretical_fp16_memory(model)
+
+    sweep_results = []
+
+    for cfg_path in config_files:
+        cfg_name = os.path.splitext(os.path.basename(cfg_path))[0]
+        cfg_output = os.path.join(sweep_output, cfg_name)
+        os.makedirs(cfg_output, exist_ok=True)
+
+        print(f"\n{'=' * 60}")
+        print(f"Config: {cfg_name}")
+        print(f"{'=' * 60}")
+
+        config = load_config(cfg_path)
+        quant_cfg = config.get("quant", {})
+        awq_cfg = config.get("awq", {})
+
+        method = awq_cfg.get("method", "awq")
+        bits = quant_cfg.get("bits", 8)
+        group_size = quant_cfg.get("group_size", 32)
+        symmetric = quant_cfg.get("symmetric", False)
+        alpha = awq_cfg.get("alpha", 0.5)
+        module_alpha = awq_cfg.get("module_alpha", None)
+        protect_ratio = awq_cfg.get("protect_ratio", 0.1)
+
+        # Load activation stats (try per-config first, then shared)
+        try:
+            stats = load_activation_stats(os.path.dirname(cfg_path), prefix="activation_stats")
+        except FileNotFoundError:
+            if stats is None:
+                try:
+                    stats = load_activation_stats(sweep_output, prefix="activation_stats")
+                except FileNotFoundError:
+                    print(f"  Error: activation stats not found")
+                    continue
+
+        # Reload fresh model
+        del model, tokenizer
+        clear_cuda_cache()
+        model, tokenizer = load_model_and_tokenizer(
+            model_id=model_cfg["id"],
+            dtype=model_cfg.get("dtype", "float16"),
+            device_map=model_cfg.get("device_map", "auto"),
+            trust_remote_code=model_cfg.get("trust_remote_code", True),
+            enable_thinking=model_cfg.get("enable_thinking", False),
+            max_length=max_length,
+        )
+        model.eval()
+
+        # Apply quantization
+        backend = quant_cfg.get("backend", "torch_dequant")
+        if method == "channel_protect":
+            replaced = build_channel_protection_model(
+                model, stats, protect_ratio=protect_ratio,
+                bits=bits, group_size=group_size, symmetric=symmetric,
+            )
+        else:
+            replaced = apply_awq_packing(
+                model, stats, bits=bits, group_size=group_size,
+                symmetric=symmetric, alpha=alpha, module_alpha=module_alpha,
+                backend=backend,
+            )
+
+        metrics = verify_awq_model(model, tokenizer, baseline_cache, baseline_ppl, device)
+        mem_ratio = fp16_mem / metrics.get("peak_vram", fp16_mem) if metrics.get("peak_vram", 0) > 0 else 1.0
+
+        result = {
+            "config_name": cfg_name,
+            "method": method,
+            "bits": bits,
+            "group_size": group_size,
+            "symmetric": symmetric,
+            "alpha": alpha,
+            "module_alpha": module_alpha,
+            "protect_ratio": protect_ratio,
+            "direct_decision_cert_rate": metrics["direct_decision_cert_rate"],
+            "direct_decision_wilson_lower_95": metrics["direct_decision_wilson_lower_95"],
+            "token_agreement": metrics["token_agreement"],
+            "token_agreement_wilson_lower_95": metrics["token_agreement_wilson_lower_95"],
+            "ppl_delta": metrics["ppl_delta"],
+            "compressed_ppl": metrics["compressed_ppl"],
+            "flipped_token_count": metrics["flipped_token_count"],
+            "valid_token_count": metrics["valid_token_count"],
+            "peak_vram_mb": metrics.get("peak_vram", 0) / 1024**2,
+            "memory_ratio": mem_ratio,
+            "num_replaced": len(replaced),
+            "config_path": cfg_path,
+        }
+        sweep_results.append(result)
+
+        # Save per-config results
+        with open(os.path.join(cfg_output, "awq_results.json"), "w") as f:
+            json.dump(result, f, indent=2, default=str)
+
+        print(f"  Result: method={method}, cert={metrics['direct_decision_cert_rate']:.4f}, "
+              f"ppl_delta={metrics['ppl_delta']:+.4f}, flipped={metrics['flipped_token_count']}")
+
+        clear_cuda_cache()
+
+    # Save sweep summary
+    sweep_summary = {
+        "model_id": model_cfg["id"],
+        "gpu_name": gpu_name,
+        "date": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "seed": seed,
+        "num_configs": len(sweep_results),
+        "results": sweep_results,
+    }
+    with open(os.path.join(sweep_output, "awq_sweep_results.json"), "w") as f:
+        json.dump(sweep_summary, f, indent=2, default=str)
+
+    print(f"\n{'=' * 60}")
+    print("AWQ Sweep Complete")
+    print(f"{'=' * 60}")
+    print(f"Configs: {len(sweep_results)}")
+    print(f"\nResults table:")
+    print(f"{'Config':<25} {'Method':<18} {'Cert':<10} {'PPL Δ':<10} {'Flipped':<10} {'VRAM':<10}")
+    print("-" * 85)
+    for r in sweep_results:
+        print(f"{r['config_name']:<25} {r['method']:<18} "
+              f"{r['direct_decision_cert_rate']:<10.4f} {r['ppl_delta']:<+10.4f} "
+              f"{r['flipped_token_count']:<10} {r['peak_vram_mb']:<10.1f}")
+    print(f"\nResults saved to {sweep_output}/awq_sweep_results.json")
+
+
 def cmd_collect_topk_cache(args):
     """Collect top-k teacher cache for LoRA training."""
     import transformers as trf
@@ -2650,6 +3044,109 @@ def cmd_lora_sweep(args):
     print(f"Configs: {len(results)} total, {completed} completed, {errors} errors")
 
 
+def cmd_analyze_flipped(args):
+    """Analyze flipped tokens for a given config."""
+    import transformers as trf
+    from cmelt.model_loader import (
+        load_model_and_tokenizer, get_gpu_name, clear_cuda_cache,
+    )
+    from cmelt.prompts import load_prompts, get_default_calib_prompts
+    from cmelt.logits import BaselineCache
+    from cmelt.activation_stats import load_activation_stats
+    from cmelt.awq_quant import (
+        apply_awq_packing, analyze_flipped_tokens,
+    )
+
+    config = load_config(args.config)
+    output_dir = get_output_dir(config)
+    os.makedirs(output_dir, exist_ok=True)
+
+    model_cfg = config.get("model", {})
+    runtime_cfg = config.get("runtime", {})
+    quant_cfg = config.get("quant", {})
+
+    device = runtime_cfg.get("device", "cuda")
+    max_length = runtime_cfg.get("max_length", 512)
+    seed = runtime_cfg.get("seed", 42)
+    torch.manual_seed(seed)
+    np.random.seed(seed)
+    gpu_name = get_gpu_name()
+
+    awq_cfg = config.get("awq", {})
+    bits = quant_cfg.get("bits", 8)
+    group_size = quant_cfg.get("group_size", 32)
+    symmetric = quant_cfg.get("symmetric", False)
+    alpha = awq_cfg.get("alpha", 0.5)
+    module_alpha = awq_cfg.get("module_alpha", None)
+
+    stats = load_activation_stats(output_dir, prefix="activation_stats")
+    print(f"Loaded activation stats for {len(stats)} modules.")
+
+    cache_path = os.path.join(output_dir, "baseline_cache.pt")
+    if not os.path.exists(cache_path):
+        print(f"Error: baseline cache not found at {cache_path}")
+        return
+    baseline_cache = BaselineCache.load(cache_path)
+    baseline_ppl = baseline_cache.metadata.get("baseline_ppl", None)
+
+    print(f"Loading model: {model_cfg['id']}")
+    model, tokenizer = load_model_and_tokenizer(
+        model_id=model_cfg["id"],
+        dtype=model_cfg.get("dtype", "float16"),
+        device_map=model_cfg.get("device_map", "auto"),
+        trust_remote_code=model_cfg.get("trust_remote_code", True),
+        enable_thinking=model_cfg.get("enable_thinking", False),
+        max_length=max_length,
+    )
+    model.eval()
+
+    backend = quant_cfg.get("backend", "torch_dequant")
+    ma_str = f", module_alpha={module_alpha}" if module_alpha else ""
+    print(f"Applying AWQ scaling (alpha={alpha}, gs={group_size}{ma_str})...")
+    replaced = apply_awq_packing(
+        model, stats, bits=bits, group_size=group_size,
+        symmetric=symmetric, alpha=alpha, module_alpha=module_alpha,
+        backend=backend,
+    )
+    print(f"  Replaced {len(replaced)} modules.")
+
+    print("Analyzing flipped tokens...")
+    analysis = analyze_flipped_tokens(model, tokenizer, baseline_cache, device)
+    summary = analysis["summary"]
+    flipped = analysis["flipped_tokens"]
+
+    print(f"\nFlipped token analysis:")
+    print(f"  Total flipped: {summary['total_flipped']}")
+    print(f"  Low margin (<0.25): {summary['low_margin_count']} ({summary['low_margin_ratio']*100:.1f}%)")
+    print(f"  Avg original margin: {summary['avg_original_margin']:.4f}")
+    print(f"  Min original margin: {summary['min_original_margin']:.4f}")
+    print(f"  Max original margin: {summary['max_original_margin']:.4f}")
+    print(f"  Category breakdown:")
+    for cat, count in sorted(summary['category_counts'].items(), key=lambda x: -x[1]):
+        print(f"    {cat}: {count} ({count/summary['total_flipped']*100:.1f}%)")
+
+    # Save detailed analysis
+    analysis_path = os.path.join(output_dir, "flipped_token_analysis.json")
+    with open(analysis_path, "w") as f:
+        json.dump(analysis, f, indent=2, default=str)
+    print(f"\nDetailed analysis saved to {analysis_path}")
+
+    # Save CSV summary
+    csv_path = os.path.join(output_dir, "flipped_token_analysis.csv")
+    with open(csv_path, "w") as f:
+        f.write("prompt_id,token_position,original_token_id,quantized_token_id,"
+                "original_margin,post_margin,token_text,category,low_margin\n")
+        for ft in flipped:
+            safe_text = ft["token_text"].replace(",", " ").replace("\n", " ").strip()
+            f.write(f"{ft['prompt_id']},{ft['token_position']},{ft['original_token_id']},"
+                    f"{ft['quantized_token_id']},{ft['original_margin']:.6f},{ft['post_margin']:.6f},"
+                    f"\"{safe_text}\",{ft['category']},{ft['low_margin']}\n")
+    print(f"CSV saved to {csv_path}")
+
+    del model, tokenizer
+    clear_cuda_cache()
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="C-MELT-QG v2: Certified Margin-Energy Low-bit Compression for Qwen3"
@@ -2661,6 +3158,8 @@ def main():
             "sweep", "report",
             "collect-topk-cache", "train-lora", "verify-lora", "report-lora",
             "lora-sweep",
+            "collect-activations", "awq-verify", "awq-sweep",
+            "analyze-flipped",
         ],
         help="Command to run",
     )
@@ -2690,6 +3189,10 @@ def main():
         "verify-lora": cmd_verify_lora,
         "report-lora": cmd_report_lora,
         "lora-sweep": cmd_lora_sweep,
+        "collect-activations": cmd_collect_activations,
+        "awq-verify": cmd_awq_verify,
+        "awq-sweep": cmd_awq_sweep,
+        "analyze-flipped": cmd_analyze_flipped,
     }
     commands[args.command](args)
 

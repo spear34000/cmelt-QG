@@ -1,0 +1,44 @@
+model:
+  id: "Qwen/Qwen3-1.7B"
+  dtype: "float16"
+  device_map: "auto"
+  trust_remote_code: true
+  enable_thinking: false
+
+runtime:
+  device: "cuda"
+  seed: 42
+  batch_size: 1
+  max_length: 512
+  save_logits_to_cpu: true
+  clear_cuda_cache: true
+  calib_limit: 256
+
+quant:
+  bits: 8
+  group_size: 32
+  symmetric: false
+
+awq:
+  method: "awq"
+  alpha: 0.60
+  module_alpha:
+    q_proj: 0.65
+    k_proj: 0.70
+    v_proj: 0.60
+    o_proj: 0.65
+    gate_proj: 0.55
+    up_proj: 0.55
+    down_proj: 0.65
+  target_modules: ["q_proj", "k_proj", "v_proj", "o_proj",
+                   "gate_proj", "up_proj", "down_proj"]
+
+certificate:
+  min_safe_rate: 0.995
+  min_token_agreement: 0.990
+  max_ppl_delta: 0.03
+
+paths:
+  calib_prompts: "data/calib_prompts.jsonl"
+  eval_prompts: "data/eval_prompts.jsonl"
+  outputs: "outputs/phase5_module_alpha"
