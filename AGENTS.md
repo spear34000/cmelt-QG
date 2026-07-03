@@ -127,12 +127,18 @@ cmelt-qwen3/
     memory.py
     report.py
     cli.py
+  src/cmelt/cuda_ext/
+    __init__.py
+    setup.py
+    bindings.cpp
+    groupwise_int8_linear.cu
   tests/
     test_certificate.py
     test_quant.py
     test_margin_math.py
     test_rollback.py
     test_memory.py
+    test_cuda_ext.py
   scripts/
     run_qwen3_1_7b_calib.ps1
     run_qwen3_1_7b_search.ps1
@@ -141,7 +147,68 @@ cmelt-qwen3/
 
 ---
 
-## CLAUDE.md Compatibility
+## CUDA Extension Build Procedure
+
+The custom CUDA kernel (`src/cmelt/cuda_ext/`) provides a fused group-wise int8 dequant + matmul for the `torch_int8pack` backend.
+
+### Required Environment
+
+| Requirement | Version/Detail |
+|---|---|
+| OS | Windows 11 |
+| C++ Compiler | Visual Studio 2019 Build Tools (MSVC 14.29) |
+| CUDA Toolkit | 12.1 (must match nvcc, not necessarily the PyTorch compile-time version) |
+| PyTorch CUDA | 12.6 (compile-time version; minor mismatch is tolerated) |
+| Python | 3.11 |
+| GPU | RTX 4060 (sm_75) |
+
+Do not use VS 2022 Build Tools 17.14+ — its MSVC 14.44 headers contain an STL1002 assertion that rejects CUDA 12.1. If both VS 2019 and VS 2022 are installed, activate VS 2019 explicitly.
+
+### Build Command
+
+```bat
+:: Activate VS 2019 toolchain (required if VS 2022 is also present)
+call "C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\VC\Auxiliary\Build\vcvarsall.bat" x64
+set DISTUTILS_USE_SDK=1
+
+cd src\cmelt\cuda_ext
+python setup.py build_ext --inplace
+```
+
+The `--inplace` copy step may fail with `error: could not create 'cmelt\cuda_ext\_C.cp311-win_amd64.pyd': No such file or directory`. This is a benign path-resolution bug in the build script. Manually copy:
+
+```bat
+copy build\lib.win-amd64-cpython-311\cmelt\cuda_ext\_C.cp311-win_amd64.pyd .
+```
+
+### Known Fixes / Pitfalls
+
+- **MSVC `data_ptr<at::Half>()` assertion**: Use the non-templated `data_ptr()` (returns `void*`) with `reinterpret_cast<half*>` instead of `data_ptr<at::Half>()`. The templated overload triggers a `CppTypeToScalarType` assertion on MSVC because `at::Half` is not registered as a valid scalar type.
+- **Python ↔ C++ argument order**: The Python wrapper must pass 6 positional args in the same order as the C++ function signature: `(x, weight_packed, scale, zero_point, bias, awq_scale)`. Swapping `bias` and `awq_scale` causes `data_ptr<float>()` to be called on a float16 tensor.
+- **Contiguity and dtypes**: Always call `.contiguous()` and explicit `.to(dtype=torch.float32)` on `zero_point` and `awq_scale` before passing to C++. The kernel expects `float*` for these auxiliary tensors.
+- **Device consistency**: `qweight`, `input`, `scale`, `bias`, `awq_scale` must all reside on the same CUDA device.
+- **AWQ scale must be positive**: `awq_scale` values near zero cause large FP16-vs-FP32 division discrepancies. Always use positive, non-zero scales (e.g. `torch.rand(...) * 0.5 + 0.5`).
+- **Large matmul tolerance**: The kernel accumulates in scalar FP32, while cuBLAS uses Tensor Cores. For matrices >1000 elements wide, allow tolerance up to `1.5e-1` for correctness checks.
+- **Triton xfail**: On Windows with MinGW GCC, Triton is unavailable. `test_triton_available::test_triton_basic` is expected to `xfail`. This does not affect the CUDA extension.
+
+### Validation Commands
+
+```bash
+:: Quick check — CUDA extension only
+python -m pytest tests/test_cuda_ext.py -v --tb=short
+
+:: Full suite
+python -m pytest tests -v --tb=short
+```
+
+### Expected Result
+
+```
+_HAS_CUDA_EXT = True
+_C module imports successfully (from cmelt.cuda_ext._C import groupwise_int8_linear_forward)
+All 16 CUDA extension tests pass
+Full suite: 141 passed, 1 xfailed (Triton on MinGW)
+```
 
 Claude Code reads `CLAUDE.md`, while many other coding agents read `AGENTS.md`.
 

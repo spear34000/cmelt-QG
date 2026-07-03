@@ -240,7 +240,8 @@ def apply_awq_packing(
         alpha: global AWQ scaling exponent (fallback if module_alpha not set)
         module_alpha: optional dict mapping suffix -> alpha override,
                       e.g. {"q_proj": 0.70, "gate_proj": 0.50}
-        backend: PackedIntLinear backend ("torch_dequant", "torch_int8pack")
+        backend: PackedIntLinear backend ("torch_dequant", "torch_dequant_nocache",
+                  "torch_int8pack", "triton_groupwise_int8")
 
     Returns:
         list of module names that were replaced

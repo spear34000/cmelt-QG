@@ -278,11 +278,18 @@ class PackedIntLinear(nn.Module):
     Backends:
         - "torch_dequant": dequantize weights via unpack_weight then F.linear.
           Uses caching if use_dequant_cache=True (legacy behavior).
+        - "torch_dequant_nocache": same as torch_dequant but never caches.
         - "torch_int8pack": fused matmul via torch._weight_int8pack_mm.
           Converts group-wise int8 weight to per-channel format internally.
           No dequant cache needed. Supported for bits >= 6.
-        - "triton_int8": fused dequant + matmul via Triton kernel (Linux only).
-          Falls back to torch_dequant if Triton unavailable or windows.
+        - "triton_int8" (deprecated): renamed to triton_groupwise_int8.
+        - "triton_groupwise_int8": fused group-wise dequant + matmul via Triton
+          kernel (Linux only). NO per-channel re-quantization. NO persistent
+          dequant cache. Falls back to torch_dequant if Triton unavailable.
+        - "cuda_groupwise_int8": fused group-wise dequant + matmul via custom
+          CUDA kernel (Windows/CUDA only). NO per-channel re-quantization.
+          NO persistent dequant cache. Falls back to torch_dequant if CUDA
+          extension is not built.
     """
 
     def __init__(self, base: nn.Linear, bits: int, group_size: int = 128, symmetric: bool = True,
@@ -302,14 +309,24 @@ class PackedIntLinear(nn.Module):
         if awq_scale is not None:
             w = w * awq_scale.to(w.dtype).unsqueeze(0)
 
-        weight_packed, scale, zero_point = pack_weight(
-            w, bits=bits, group_size=group_size, symmetric=symmetric)
-        self.register_buffer("weight_packed", weight_packed)
-        self.register_buffer("scale", scale)
-        if zero_point is not None:
-            self.register_buffer("zero_point", zero_point)
+        if self._backend_resolved == "torch_int8pack" and bits >= 6:
+            # Direct per-channel int8 from original FP16 weight
+            # Skip group-wise packing to avoid double-quantization error
+            if not hasattr(torch, "_weight_int8pack_mm"):
+                import warnings
+                warnings.warn("torch._weight_int8pack_mm not available. Falling back to torch_dequant.")
+                self._backend_resolved = "torch_dequant"
+            else:
+                self._build_int8pack_from_fp16(w)
         else:
-            self.zero_point = None
+            weight_packed, scale, zero_point = pack_weight(
+                w, bits=bits, group_size=group_size, symmetric=symmetric)
+            self.register_buffer("weight_packed", weight_packed)
+            self.register_buffer("scale", scale)
+            if zero_point is not None:
+                self.register_buffer("zero_point", zero_point)
+            else:
+                self.zero_point = None
 
         if awq_scale is not None:
             self.register_buffer("awq_scale", awq_scale.float())
@@ -323,34 +340,38 @@ class PackedIntLinear(nn.Module):
 
         self._dequantized_weight = None
 
-        if self._backend_resolved == "torch_int8pack":
-            if not hasattr(torch, "_weight_int8pack_mm"):
-                import warnings
-                warnings.warn("torch._weight_int8pack_mm not available. Falling back to torch_dequant.")
-                self._backend_resolved = "torch_dequant"
-            elif self.bits < 6:
-                import warnings
-                warnings.warn(f"torch_int8pack backend requires bits >= 6, got bits={self.bits}. Falling back to torch_dequant.")
-                self._backend_resolved = "torch_dequant"
-            else:
-                self._build_int8pack_weight()
+        # Fallback: torch_int8pack requires _weight_int8pack buffer; if not built, downgrade
+        if self._backend_resolved == "torch_int8pack" and not hasattr(self, "_weight_int8pack"):
+            self._backend_resolved = "torch_dequant"
 
-        if self._backend_resolved == "triton_int8":
+        if self._backend_resolved in ("triton_int8", "triton_groupwise_int8"):
             try:
-                from cmelt.triton_kernels import triton_int8_linear
-                self._triton_func = triton_int8_linear
+                from cmelt.triton_kernels import triton_groupwise_int8_linear
+                self._triton_func = triton_groupwise_int8_linear
             except (ImportError, RuntimeError) as e:
                 import warnings
-                warnings.warn(f"triton_int8 backend unavailable (requires Linux + Triton): {e}. Falling back to torch_dequant.")
+                warnings.warn(f"Triton backend unavailable (requires Linux + Triton): {e}. Falling back to torch_dequant.")
+                self._backend_resolved = "torch_dequant"
+
+        if self._backend_resolved == "cuda_groupwise_int8":
+            try:
+                from cmelt.cuda_ext import groupwise_int8_linear as _cuda_linear
+                self._cuda_func = _cuda_linear
+            except (ImportError, RuntimeError) as e:
+                import warnings
+                warnings.warn(f"CUDA extension unavailable: {e}. Falling back to torch_dequant.")
                 self._backend_resolved = "torch_dequant"
 
     def _dequantize(self) -> torch.Tensor:
         if self.use_dequant_cache and self._dequantized_weight is not None:
             return self._dequantized_weight
-        w = unpack_weight(
-            self.weight_packed, self.scale, bits=self.bits,
-            group_size=self.group_size, original_in_features=self.in_features,
-            zero_point=self.zero_point)
+        if self._backend_resolved == "torch_int8pack" and hasattr(self, "_weight_int8pack"):
+            w = (self._weight_int8pack.float() * self._scale_int8pack.unsqueeze(1).float()).to(torch.float16)
+        else:
+            w = unpack_weight(
+                self.weight_packed, self.scale, bits=self.bits,
+                group_size=self.group_size, original_in_features=self.in_features,
+                zero_point=self.zero_point)
         if self.use_dequant_cache:
             self._dequantized_weight = w
         return w
@@ -358,39 +379,33 @@ class PackedIntLinear(nn.Module):
     def invalidate_cache(self):
         self._dequantized_weight = None
 
-    def _build_int8pack_weight(self):
-        """Convert group-wise packed int8 weight to per-channel int8 format
-        for torch._weight_int8pack_mm.
+    def _build_int8pack_from_fp16(self, w_fp16: torch.Tensor):
+        """Convert original FP16 weight directly to per-channel int8.
 
-        Re-quantizes from group-wise (out, groups, gs) to per-channel
-        (out, in) by incorporating scale/zero_point into the weight values.
-        Uses max-per-channel scale to bound requantization error.
+        Skips the group-wise quantization step entirely, avoiding
+        double-quantization error. Used when backend=torch_int8pack.
         """
-        out = self.out_features
-        gs = self.group_size
-        groups = (self.in_features + gs - 1) // gs
-        padded_in = groups * gs
+        w_fp16 = w_fp16.float()
+        w_abs_max = w_fp16.abs().max(dim=1, keepdim=True).values
+        w_scale = w_abs_max / 127.0
+        w_scale = w_scale.clamp(min=1e-8)
+        w_i8 = (w_fp16 / w_scale).round().clamp(-128, 127).to(torch.int8)
+        w_i8 = w_i8.contiguous()
 
-        w_int = self.weight_packed.float().reshape(out, groups, gs)
-        s = self.scale.float().reshape(out, groups)
+        self.register_buffer("_weight_int8pack", w_i8)
+        self.register_buffer("_scale_int8pack", w_scale.squeeze(1).to(torch.float16))
 
-        if self.zero_point is not None:
-            zp = self.zero_point.float().reshape(out, groups)
-            w_centered = w_int - zp.unsqueeze(-1)
-        else:
-            w_centered = w_int
-
-        scale_pc = s.max(dim=1).values
-        w_adj = w_centered * (s / scale_pc.unsqueeze(1)).unsqueeze(-1)
-        w_adj = w_adj.round().clamp(-128, 127).to(torch.int8)
-        w_adj_2d = w_adj.reshape(out, padded_in)[:, :self.in_features].contiguous()
-
-        self.register_buffer("_weight_int8pack", w_adj_2d)
-        self.register_buffer("_scale_int8pack", scale_pc.to(torch.float16))
+        # Create dummy buffers for _dequantize compatibility
+        dev = w_i8.device
+        self.register_buffer("weight_packed", torch.empty(0, dtype=torch.uint8, device=dev))
+        self.register_buffer("scale", torch.empty(0, dtype=torch.float16, device=dev))
+        self.zero_point = None
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        if self._backend_resolved == "triton_int8":
+        if self._backend_resolved in ("triton_int8", "triton_groupwise_int8"):
             return self._forward_triton(x)
+        if self._backend_resolved == "cuda_groupwise_int8":
+            return self._forward_cuda(x)
         if self._backend_resolved == "torch_int8pack":
             return self._forward_int8pack(x)
         return self._forward_torch(x)
@@ -423,6 +438,13 @@ class PackedIntLinear(nn.Module):
 
     def _forward_triton(self, x: torch.Tensor) -> torch.Tensor:
         return self._triton_func(
+            x, self.weight_packed, self.scale, self.zero_point,
+            self.awq_scale, self.bias, self.in_features, self.out_features,
+            self.group_size, self.bits, self.symmetric,
+        )
+
+    def _forward_cuda(self, x: torch.Tensor) -> torch.Tensor:
+        return self._cuda_func(
             x, self.weight_packed, self.scale, self.zero_point,
             self.awq_scale, self.bias, self.in_features, self.out_features,
             self.group_size, self.bits, self.symmetric,

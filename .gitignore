@@ -17,6 +17,12 @@ __pycache__/
 .cache/
 *.egg-info/
 
+# Build artifacts
+build/
+src/cmelt/cuda_ext/build/
+*.pyd
+*.so
+
 # Temp files
 reports/tmp/
 *.log

@@ -1,24 +1,78 @@
 """
-Triton fused dequant + matmul kernels for PackedIntLinear.
+Triton fused dequant + matmul kernels for PackedIntLinear group-wise int8 backend.
 
 Supports:
-    - 8-bit asymmetric quantization with group_size=32
+    - 8-bit asymmetric quantization with group_size (default 32) — PyTorch fallback for bits != 8
     - AWQ input scaling (optional)
     - Bias (optional)
+    - Group-wise scale and zero_point — NO per-channel re-quantization
+    - No persistent FP16 dequant cache
+
+The kernel keeps weights in their original group-wise quantized format (weight_packed,
+scale, zero_point) and dequantizes on-the-fly during the matmul.
 
 Requires: Linux + CUDA + Triton (triton-lang >= 2.0)
-Windows: Import will fail with ImportError; callers should fall back gracefully.
+Windows: Kernel launch will fail gracefully; callers fall back to PyTorch.
 """
 
 import torch
 
 _HAS_TRITON = False
 try:
-    import triton
+    import triton  # noqa: F401
     import triton.language as tl
     _HAS_TRITON = True
 except (ImportError, RuntimeError):
     pass
+
+
+def triton_groupwise_int8_linear(
+    x: torch.Tensor,
+    weight_packed: torch.Tensor,
+    scale: torch.Tensor,
+    zero_point: torch.Tensor | None,
+    awq_scale: torch.Tensor | None,
+    bias: torch.Tensor | None,
+    in_features: int,
+    out_features: int,
+    group_size: int,
+    bits: int,
+    symmetric: bool,
+) -> torch.Tensor:
+    """Group-wise int8 fused dequant + matmul.
+
+    Args:
+        x: input tensor (..., in_features)
+        weight_packed: uint8/int8 quantized weights (out_features, num_groups, group_size)
+        scale: float16 per-group scale (out_features, num_groups)
+        zero_point: float32 per-group zero-point (out_features, num_groups) or None
+        awq_scale: float32 per-input-channel AWQ scale (in_features,) or None
+        bias: float16 bias (out_features,) or None
+        in_features: input dimension
+        out_features: output dimension
+        group_size: quantization group size
+        bits: bit width (must be 8 for Triton path)
+        symmetric: whether symmetric quantization was used
+
+    Returns:
+        output tensor (..., out_features)
+
+    Notes:
+        Does NOT create a persistent FP16 dequant cache.
+        Falls back to PyTorch if Triton is unavailable, bits != 8, or shapes are unsuitable.
+    """
+    if not _HAS_TRITON or bits != 8 or group_size > in_features:
+        return _fallback_torch(x, weight_packed, scale, zero_point, awq_scale, bias,
+                               in_features, out_features, group_size, bits, symmetric)
+
+    try:
+        return _triton_groupwise_impl(
+            x, weight_packed, scale, zero_point, awq_scale, bias,
+            in_features, out_features, group_size,
+        )
+    except Exception:
+        return _fallback_torch(x, weight_packed, scale, zero_point, awq_scale, bias,
+                               in_features, out_features, group_size, bits, symmetric)
 
 
 def triton_int8_linear(
@@ -34,22 +88,16 @@ def triton_int8_linear(
     bits: int,
     symmetric: bool,
 ) -> torch.Tensor:
-    """Fused dequant + matmul using Triton.
-
-    Falls back to PyTorch if Triton is unavailable or bits != 8.
-    """
-    if not _HAS_TRITON or bits != 8 or group_size > in_features:
-        return _fallback_torch(x, weight_packed, scale, zero_point, awq_scale, bias,
-                               in_features, out_features, group_size, bits, symmetric)
-
-    return _triton_int8_linear_impl(
+    """Deprecated alias for triton_groupwise_int8_linear."""
+    return triton_groupwise_int8_linear(
         x, weight_packed, scale, zero_point, awq_scale, bias,
-        in_features, out_features, group_size,
+        in_features, out_features, group_size, bits, symmetric,
     )
 
 
 def _fallback_torch(x, weight_packed, scale, zero_point, awq_scale, bias,
                     in_features, out_features, group_size, bits, symmetric):
+    """PyTorch fallback: dequantize to FP16, then F.linear."""
     from cmelt.quant import unpack_weight
     w = unpack_weight(weight_packed, scale, bits=bits,
                       group_size=group_size, original_in_features=in_features,
@@ -59,7 +107,7 @@ def _fallback_torch(x, weight_packed, scale, zero_point, awq_scale, bias,
     return torch.nn.functional.linear(x, w, bias)
 
 
-if _HAS_TRITON and hasattr(triton, "runtime") and triton.runtime.driver is not None:
+if _HAS_TRITON:
     @triton.jit
     def _dequant_matmul_kernel(
         x_ptr, w_packed_ptr, scale_ptr, zp_ptr, awq_ptr, bias_ptr, out_ptr,
@@ -70,7 +118,21 @@ if _HAS_TRITON and hasattr(triton, "runtime") and triton.runtime.driver is not N
         B: tl.constexpr, N: tl.constexpr, K: tl.constexpr,
         GROUP_SIZE: tl.constexpr, HAS_ZP: tl.constexpr, HAS_AWQ: tl.constexpr, HAS_BIAS: tl.constexpr,
     ):
-        """Fused kernel: for each output block, dequantize weight on-the-fly and matmul with input."""
+        """Fused group-wise dequant + matmul.
+
+        For each output block (BLOCK_M rows, BLOCK_N cols), dequantize the
+        weight values on-the-fly using per-group scale and zero_point, then
+        accumulate into output via dot product.
+
+        Weight layout: weight_packed[out_channel, group, elem_in_group]
+        loaded as: output_channel * stride_w_ok + (start_k + offs_k) * stride_w_k
+        where stride_w_k = 1 (contiguous last dim) and (start_k + offs_k) steps
+        through in_features linearly through the 3D layout.
+
+        Scale/zp layout: scale[out_channel, group], loaded via:
+        scale_ptr + out_channel * stride_s_og + group_idx
+        where group_idx = (start_k + offs_k) // GROUP_SIZE.
+        """
         pid_m = tl.program_id(0)
         pid_n = tl.program_id(1)
 
@@ -125,7 +187,7 @@ if _HAS_TRITON and hasattr(triton, "runtime") and triton.runtime.driver is not N
         tl.store(out_ptrs, acc.to(x_ptr.dtype.element_ty), mask=(offs_m[:, None] < B) & (offs_n[None, :] < N))
 
 
-    def _triton_int8_linear_impl(
+    def _triton_groupwise_impl(
         x, weight_packed, scale, zero_point, awq_scale, bias,
         in_features, out_features, group_size,
     ):
@@ -141,6 +203,7 @@ if _HAS_TRITON and hasattr(triton, "runtime") and triton.runtime.driver is not N
 
         output = torch.empty(B, N, device=x.device, dtype=x.dtype)
 
+        # Fallback for shapes not well-suited to Triton kernel
         if K % 64 != 0 or N % 64 != 0:
             return _fallback_torch(x, weight_packed, scale, zero_point, awq_scale, bias,
                                    in_features, out_features, group_size, 8, zero_point is None)
@@ -167,7 +230,7 @@ if _HAS_TRITON and hasattr(triton, "runtime") and triton.runtime.driver is not N
         return output
 
 else:
-    def _triton_int8_linear_impl(
+    def _triton_groupwise_impl(
         x, weight_packed, scale, zero_point, awq_scale, bias,
         in_features, out_features, group_size,
     ):

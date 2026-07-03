@@ -15,7 +15,9 @@ Configs tested:
     1. torch reference: F.linear with FP16 weight
     2. PackedIntLinear (backend=torch_dequant, use_dequant_cache=True)
     3. PackedIntLinear (backend=torch_dequant, use_dequant_cache=False)
-    4. PackedIntLinear (backend=triton_int8) if available
+    4. PackedIntLinear (backend=torch_int8pack) if available
+    5. PackedIntLinear (backend=triton_groupwise_int8) if available
+    6. PackedIntLinear (backend=cuda_groupwise_int8) if available
 """
 import argparse
 import time
@@ -112,24 +114,39 @@ def run_benchmark(out_f, in_f, batch_tokens, desc, num_warmup=10, num_iters=100)
         i8p_ms, i8p_peak, i8p_y = benchmark_linear(int8p_fn, x, "Int8PackedMM", num_warmup, num_iters)
         e4_max, e4_rel = compute_error(ref_y, i8p_y)
 
-    # 5. triton_int8 if available
+    # 5. triton_groupwise_int8 if available
     has_triton = False
     tr_ms = tr_peak = tr_y = None
     try:
-        p_triton = make_packed(base, backend="triton_int8", use_dequant_cache=False)
-        if p_triton._backend_resolved == "triton_int8":
+        p_triton = make_packed(base, backend="triton_groupwise_int8", use_dequant_cache=False)
+        if p_triton._backend_resolved in ("triton_groupwise_int8", "triton_int8"):
             def triton_fn(x):
                 return p_triton(x)
-            tr_ms, tr_peak, tr_y = benchmark_linear(triton_fn, x, "Triton", num_warmup, num_iters)
+            tr_ms, tr_peak, tr_y = benchmark_linear(triton_fn, x, "TritonGW", num_warmup, num_iters)
             has_triton = True
     except Exception as e:
         print(f"  Triton unavailable: {e}")
+
+    # 6. cuda_groupwise_int8 if available
+    has_cuda_ext = False
+    cu_ms = cu_peak = cu_y = None
+    try:
+        p_cuda = make_packed(base, backend="cuda_groupwise_int8", use_dequant_cache=False)
+        has_cuda_ext = p_cuda._backend_resolved == "cuda_groupwise_int8"
+    except Exception:
+        pass
+    if has_cuda_ext:
+        def cuda_fn(x):
+            return p_cuda(x)
+        cu_ms, cu_peak, cu_y = benchmark_linear(cuda_fn, x, "CUDA_GW", num_warmup, num_iters)
 
     # Compute errors
     e1_max, e1_rel = compute_error(ref_y, c_y)
     e2_max, e2_rel = compute_error(ref_y, nc_y)
     if has_triton and tr_y is not None:
         e3_max, e3_rel = compute_error(ref_y, tr_y)
+    if has_cuda_ext and cu_y is not None:
+        e5_max, e5_rel = compute_error(ref_y, cu_y)
 
     # Results table
     print(f"\n  {'Backend':<20} {'Latency(ms)':<14} {'Peak(MB)':<12} {'Err(abs)':<12} {'Err(rel)':<12}")
@@ -140,7 +157,9 @@ def run_benchmark(out_f, in_f, batch_tokens, desc, num_warmup=10, num_iters=100)
     if has_int8pack:
         print(f"  {'Int8PackedMM':<20} {i8p_ms:<14.3f} {i8p_peak:<12.1f} {e4_max:<12.6f} {e4_rel:<12.6f}")
     if has_triton:
-        print(f"  {'Triton':<20} {tr_ms:<14.3f} {tr_peak:<12.1f} {e3_max:<12.6f} {e3_rel:<12.6f}")
+        print(f"  {'TritonGW':<20} {tr_ms:<14.3f} {tr_peak:<12.1f} {e3_max:<12.6f} {e3_rel:<12.6f}")
+    if has_cuda_ext:
+        print(f"  {'CUDA_GW':<20} {cu_ms:<14.3f} {cu_peak:<12.1f} {e5_max:<12.6f} {e5_rel:<12.6f}")
 
     # Summary
     result = {
@@ -156,6 +175,8 @@ def run_benchmark(out_f, in_f, batch_tokens, desc, num_warmup=10, num_iters=100)
         result["backends"]["int8pack"] = {"latency_ms": i8p_ms, "peak_mb": i8p_peak, "err_max": e4_max, "err_rel": e4_rel}
     if has_triton:
         result["backends"]["triton"] = {"latency_ms": tr_ms, "peak_mb": tr_peak, "err_max": e3_max, "err_rel": e3_rel}
+    if has_cuda_ext:
+        result["backends"]["cuda_gw"] = {"latency_ms": cu_ms, "peak_mb": cu_peak, "err_max": e5_max, "err_rel": e5_rel}
 
     del base, p_cached, p_nocache, x
     torch.cuda.empty_cache()
@@ -198,7 +219,7 @@ def main():
     print(f"\n{'='*70}")
     print("OVERALL SPEEDUP (vs FP16)")
     print(f"{'='*70}")
-    print(f"  {'Shape':<30} {'BS':<5} {'NoCache/FP16':<16} {'Cache/FP16':<16} {'Int8Pack/FP16':<16}")
+    print(f"  {'Shape':<30} {'BS':<5} {'NoCache/FP16':<16} {'Cache/FP16':<16} {'Int8Pack/FP16':<16} {'TritonGW/FP16':<16} {'CUDA_GW/FP16':<16}")
     for r in all_results:
         nc_ratio = r["backends"]["torch_nocache"]["latency_ms"] / r["backends"]["fp16"]["latency_ms"]
         c_ratio = r["backends"]["torch_cache"]["latency_ms"] / r["backends"]["fp16"]["latency_ms"]
@@ -206,13 +227,21 @@ def main():
         if "int8pack" in r["backends"]:
             i8p_ratio = r["backends"]["int8pack"]["latency_ms"] / r["backends"]["fp16"]["latency_ms"]
             i8p_line = f" {i8p_ratio:<16.3f}"
-        print(f"  {r['desc']:<30} {r['batch_tokens']:<5} {nc_ratio:<16.3f} {c_ratio:<16.3f}{i8p_line}")
+        tr_line = ""
+        if "triton" in r["backends"]:
+            tr_ratio = r["backends"]["triton"]["latency_ms"] / r["backends"]["fp16"]["latency_ms"]
+            tr_line = f" {tr_ratio:<16.3f}"
+        cu_line = ""
+        if "cuda_gw" in r["backends"]:
+            cu_ratio = r["backends"]["cuda_gw"]["latency_ms"] / r["backends"]["fp16"]["latency_ms"]
+            cu_line = f" {cu_ratio:<16.3f}"
+        print(f"  {r['desc']:<30} {r['batch_tokens']:<5} {nc_ratio:<16.3f} {c_ratio:<16.3f}{i8p_line}{tr_line}{cu_line}")
 
     # Print peak memory comparison
     print(f"\n{'='*70}")
     print("PEAK MEMORY (MB)")
     print(f"{'='*70}")
-    print(f"  {'Shape':<30} {'BS':<5} {'FP16':<10} {'NoCache':<10} {'Cache':<10} {'Int8Pack':<10}")
+    print(f"  {'Shape':<30} {'BS':<5} {'FP16':<10} {'NoCache':<10} {'Cache':<10} {'Int8Pack':<10} {'TritonGW':<10} {'CUDA_GW':<10}")
     for r in all_results:
         fp16_m = r["backends"]["fp16"]["peak_mb"]
         nc_m = r["backends"]["torch_nocache"]["peak_mb"]
@@ -221,7 +250,15 @@ def main():
         if "int8pack" in r["backends"]:
             i8p_m = r["backends"]["int8pack"]["peak_mb"]
             i8p_str = f"{i8p_m:<10.0f}"
-        print(f"  {r['desc']:<30} {r['batch_tokens']:<5} {fp16_m:<10.0f} {nc_m:<10.0f} {c_m:<10.0f} {i8p_str}")
+        tr_str = ""
+        if "triton" in r["backends"]:
+            tr_m = r["backends"]["triton"]["peak_mb"]
+            tr_str = f"{tr_m:<10.0f}"
+        cu_str = ""
+        if "cuda_gw" in r["backends"]:
+            cu_m = r["backends"]["cuda_gw"]["peak_mb"]
+            cu_str = f"{cu_m:<10.0f}"
+        print(f"  {r['desc']:<30} {r['batch_tokens']:<5} {fp16_m:<10.0f} {nc_m:<10.0f} {c_m:<10.0f} {i8p_str}{tr_str}{cu_str}")
 
 
 if __name__ == "__main__":

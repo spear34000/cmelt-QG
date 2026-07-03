@@ -9,7 +9,7 @@ runtime:
   device: "cuda"
   seed: 42
   batch_size: 1
-  max_length: 256
+  max_length: 512
   save_logits_to_cpu: true
   clear_cuda_cache: true
   calib_limit: 32
@@ -18,7 +18,8 @@ quant:
   bits: 8
   group_size: 32
   symmetric: false
-  backend: "torch_int8pack"
+  quant_backend: "torch_int8pack"
+  use_dequant_cache: false
 
 awq:
   method: "awq"

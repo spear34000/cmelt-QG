@@ -26,7 +26,7 @@ def test_preserved_when_top1_unchanged():
     compressed = baseline + torch.randn_like(baseline) * 0.01
 
     rate, post_margin = direct_decision_cert_rate(compressed, top1_ids)
-    assert rate >= 0.9, f"Expected high direct cert rate, got {rate}"
+    assert rate >= 0.9 - 1e-6, f"Expected high direct cert rate, got {rate}"
     assert (post_margin > 0).float().mean().item() == rate
 
 

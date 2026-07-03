@@ -3147,6 +3147,219 @@ def cmd_analyze_flipped(args):
     clear_cuda_cache()
 
 
+def cmd_pack_model(args):
+    """Pack a compressed model into a standalone packed checkpoint."""
+    import transformers as trf
+    from cmelt.model_loader import load_model_and_tokenizer, get_gpu_name, clear_cuda_cache
+    from cmelt.activation_stats import collect_activation_stats
+    from cmelt.awq_quant import apply_awq_packing
+    from cmelt.packed_checkpoint import save_packed_model, get_packed_memory_estimate
+
+    config = load_config(args.config)
+    if args.output and args.output != "outputs/sweep_phase2_6":
+        output_dir = args.output
+    else:
+        output_dir = config.get("paths", {}).get("outputs", "outputs")
+    packed_dir = os.path.join(output_dir, "packed")
+    os.makedirs(packed_dir, exist_ok=True)
+
+    model_cfg = config.get("model", {})
+    runtime_cfg = config.get("runtime", {})
+    quant_cfg = config.get("quant", {})
+    paths_cfg = config.get("paths", {})
+
+    device = runtime_cfg.get("device", "cuda")
+    max_length = runtime_cfg.get("max_length", 1024)
+
+    gpu_name = get_gpu_name()
+    print(f"Model: {model_cfg['id']}")
+    print(f"GPU: {gpu_name}")
+    print(f"Packing to: {packed_dir}")
+
+    # Load model
+    print("Loading model...")
+    model, tokenizer = load_model_and_tokenizer(
+        model_id=model_cfg["id"],
+        dtype=model_cfg.get("dtype", "float16"),
+        device_map="cuda",
+        trust_remote_code=model_cfg.get("trust_remote_code", True),
+        enable_thinking=model_cfg.get("enable_thinking", False),
+        max_length=max_length,
+    )
+    model.eval()
+    base_mem = torch.cuda.max_memory_allocated(device) / 1024**2
+    print(f"  Base model VRAM: {base_mem:.0f} MB")
+
+    # Load prompts
+    from cmelt.prompts import load_prompts, get_default_calib_prompts
+    calib_path = paths_cfg.get("calib_prompts", "data/calib_prompts.jsonl")
+    if os.path.exists(calib_path):
+        prompts = load_prompts(calib_path)
+    else:
+        prompts = get_default_calib_prompts()
+
+    calib_limit = runtime_cfg.get("calib_limit", 0)
+    if calib_limit and calib_limit < len(prompts):
+        prompts = prompts[:calib_limit]
+
+    # Stats collection for AWQ
+    bits = quant_cfg.get("bits", [8])
+    bits_val = bits[0] if isinstance(bits, list) else bits
+    group_size = quant_cfg.get("group_size", 32)
+    backend = quant_cfg.get("backend", "cuda_groupwise_int8")
+
+    print(f"Collecting activation stats ({len(prompts)} prompts)...")
+    stats = collect_activation_stats(
+        model, tokenizer, prompts, max_length=max_length,
+        device=device, clear_cache=True,
+    )
+    torch.cuda.empty_cache()
+
+    # Apply packing
+    print(f"Applying AWQ packing (bits={bits_val}, backend={backend})...")
+    torch.cuda.reset_peak_memory_stats()
+    replaced = apply_awq_packing(
+        model, stats, bits=bits_val, group_size=group_size,
+        symmetric=quant_cfg.get("symmetric", False),
+        alpha=quant_cfg.get("alpha", 0.60),
+        module_alpha=quant_cfg.get("module_alpha", None),
+        backend=backend,
+    )
+    packing_peak = torch.cuda.max_memory_allocated(device) / 1024**2
+    torch.cuda.empty_cache()
+    print(f"  Replaced {len(replaced)} modules")
+    print(f"  Packing peak VRAM: {packing_peak:.0f} MB")
+
+    # Save packed checkpoint
+    print("Saving packed checkpoint...")
+    torch.cuda.reset_peak_memory_stats()
+    save_packed_model(
+        model, packed_dir,
+        model_id=model_cfg["id"],
+        metadata={"packing_bits": bits_val, "packing_backend": backend},
+    )
+    save_peak = torch.cuda.max_memory_allocated(device) / 1024**2
+
+    # Memory estimate
+    mem_info = get_packed_memory_estimate(packed_dir)
+    print(f"\n  Original FP16 params: {mem_info['original_fp16_mb']:.1f} MB")
+    print(f"  Packed params:        {mem_info['packed_param_mb']:.1f} MB")
+    print(f"  Compression ratio:    {mem_info['compression_ratio']:.2f}x")
+    print(f"  Memory reduction:     {mem_info['memory_reduction_pct']:.1f}%")
+    print(f"  Disk:                 {mem_info['disk_mb']:.1f} MB")
+    print(f"\n  Save peak VRAM: {save_peak:.0f} MB")
+
+    result = {
+        "model_id": model_cfg["id"],
+        "bits": bits_val,
+        "backend": backend,
+        "n_modules": len(replaced),
+        "packing_peak_vram_mb": packing_peak,
+        "save_peak_vram_mb": save_peak,
+    }
+    with open(os.path.join(packed_dir, "pack_result.json"), "w") as f:
+        json.dump(result, f, indent=2)
+
+    print(f"\n  === PACK COMPLETE: {len(replaced)} modules saved to {packed_dir} ===")
+
+
+def cmd_load_packed_smoke(args):
+    """Load a packed checkpoint and run a generation smoke test."""
+    from cmelt.model_loader import load_model_and_tokenizer, get_gpu_name, clear_cuda_cache
+    from cmelt.packed_checkpoint import load_packed_model
+
+    packed_dir = args.packed
+    model_id = args.model_id
+    prompt = args.prompt or "The capital of France is"
+    device = "cuda"
+
+    # Load config from packed dir if available
+    config_path = os.path.join(packed_dir, "packed_config.json")
+    with open(config_path, "r") as f:
+        packed_config = json.load(f)
+    model_id = model_id or packed_config.get("model_id", "Qwen/Qwen3-1.7B")
+
+    print(f"Packed checkpoint: {packed_dir}")
+    print(f"Model ID: {model_id}")
+
+    # Load fresh model architecture on CPU to minimize GPU memory
+    # Packed modules will replace most linear layers; remaining layers
+    # (embed_tokens, norm, lm_head) keep their original weights.
+    print("Loading fresh model architecture (on CPU)...")
+    from transformers import AutoTokenizer, AutoModelForCausalLM
+    device_cpu = "cpu"
+
+    torch.cuda.reset_peak_memory_stats()
+    tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True)
+    tokenizer.pad_token = tokenizer.eos_token
+
+    model = AutoModelForCausalLM.from_pretrained(
+        model_id, torch_dtype=torch.float16, device_map=device_cpu,
+        trust_remote_code=True,
+    )
+    model.eval()
+    load_model_vram = torch.cuda.max_memory_allocated(device) / 1024**2
+    print(f"  CPU-hosted model (GPU VRAM: {load_model_vram:.0f} MB)")
+
+    # Replace with packed modules
+    print("Loading packed weights...")
+    torch.cuda.reset_peak_memory_stats()
+    model = load_packed_model(model, packed_dir, device=device)
+    packed_load_vram = torch.cuda.max_memory_allocated(device) / 1024**2
+    print(f"  Packed load peak VRAM: {packed_load_vram:.0f} MB")
+
+    # Forward smoke
+    print("\nRunning forward smoke...")
+    torch.cuda.reset_peak_memory_stats()
+    inp = tokenizer(prompt, return_tensors="pt").to(device)
+    with torch.no_grad():
+        out = model(**inp)
+    logits = out.logits
+    fwd_vram = torch.cuda.max_memory_allocated(device) / 1024**2
+    print(f"  Logits shape: {logits.shape}")
+    print(f"  Logits finite: {torch.isfinite(logits).all().item()}")
+    print(f"  Forward peak VRAM: {fwd_vram:.0f} MB")
+
+    # Generation smoke
+    print("\nRunning generation smoke (10 tokens)...")
+    torch.cuda.reset_peak_memory_stats()
+    gen_out = model.generate(
+        **inp, max_new_tokens=10, do_sample=False,
+        pad_token_id=tokenizer.eos_token_id,
+    )
+    gen_text = tokenizer.decode(gen_out[0])
+    gen_vram = torch.cuda.max_memory_allocated(device) / 1024**2
+    print(f"  Generated: \"{gen_text}\"")
+    print(f"  Generation peak VRAM: {gen_vram:.0f} MB")
+
+    # Check backends
+    from cmelt.quant import PackedIntLinear
+    n_packed = sum(1 for m in model.modules() if isinstance(m, PackedIntLinear))
+    n_cuda = sum(1 for m in model.modules() if isinstance(m, PackedIntLinear) and m._backend_resolved == "cuda_groupwise_int8")
+
+    results = {
+        "logits_finite": bool(torch.isfinite(logits).all().item()),
+        "generation_sane": "Paris" in gen_text,
+        "packed_modules_loaded": n_packed,
+        "cuda_backend_modules": n_cuda,
+        "fresh_model_vram_mb": load_model_vram,
+        "packed_load_peak_vram_mb": packed_load_vram,
+        "forward_peak_vram_mb": fwd_vram,
+        "generation_peak_vram_mb": gen_vram,
+    }
+    print("\n" + "=" * 60)
+    for k, v in results.items():
+        if isinstance(v, bool):
+            print(f"  {k:40s}: {'PASS' if v else 'FAIL'}")
+        else:
+            print(f"  {k:40s}: {v}")
+
+    all_pass = all(v if isinstance(v, bool) else True for v in results.values())
+    print(f"\n  {'=== LOAD-PACKED SMOKE PASSED ===' if all_pass else '=== LOAD-PACKED SMOKE FAILED ==='}")
+
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="C-MELT-QG v2: Certified Margin-Energy Low-bit Compression for Qwen3"
@@ -3160,12 +3373,16 @@ def main():
             "lora-sweep",
             "collect-activations", "awq-verify", "awq-sweep",
             "analyze-flipped",
+            "pack-model", "load-packed-smoke",
         ],
         help="Command to run",
     )
     parser.add_argument("--config", "-c", default="configs/qwen3_1_7b.yaml", help="Config file path")
     parser.add_argument("--config-dir", default=None, help="Config directory for sweep command")
     parser.add_argument("--output", default=None, help="Output directory for sweep command")
+    parser.add_argument("--packed", default=None, help="Packed checkpoint directory for load-packed-smoke")
+    parser.add_argument("--model-id", default=None, help="Model ID override for load-packed-smoke")
+    parser.add_argument("--prompt", default="The capital of France is", help="Prompt for load-packed-smoke")
     parser.add_argument("--include-lm-head", action="store_true", default=False,
                         help="Include lm_head in search (dangerous)")
     args = parser.parse_args()
@@ -3193,6 +3410,8 @@ def main():
         "awq-verify": cmd_awq_verify,
         "awq-sweep": cmd_awq_sweep,
         "analyze-flipped": cmd_analyze_flipped,
+        "pack-model": cmd_pack_model,
+        "load-packed-smoke": cmd_load_packed_smoke,
     }
     commands[args.command](args)
 
