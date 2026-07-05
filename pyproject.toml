@@ -1,11 +1,26 @@
 [build-system]
-requires = ["setuptools>=68.0"]
+requires = ["setuptools>=68.0", "wheel>=0.40"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "cmelt-qwen3"
-version = "0.1.0"
+version = "0.9"
 description = "Certified Margin-Energy Low-bit Compression for Qwen3"
+readme = "README.md"
+license = "MIT"
+authors = [
+    {name = "C-MELT-QG Contributors"},
+]
+keywords = ["quantization", "llm", "qwen3", "cuda", "compression"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 requires-python = ">=3.10"
 dependencies = [
     "torch>=2.0.1",
@@ -16,9 +31,32 @@ dependencies = [
     "datasets>=2.14",
 ]
 
+[project.optional-dependencies]
+server = [
+    "fastapi>=0.110.0",
+    "uvicorn>=0.29.0",
+    "pydantic>=2.0",
+]
+dev = [
+    "build>=1.0",
+    "pytest>=8.0",
+    "wheel>=0.40",
+]
+
+[project.scripts]
+cmelt = "cmelt.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["cmelt", "cmelt.*"]
+
+[tool.setuptools.package-data]
+"cmelt.cuda_ext" = ["*.cu", "*.cpp", "*.h", "setup.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
+markers = [
+    "slow: marks tests as slow (deselect with '-m \"not slow\"')",
+    "cuda: marks tests that require CUDA (deselect with '-m \"not cuda\"')",
+]

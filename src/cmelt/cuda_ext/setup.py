@@ -29,6 +29,8 @@ else:
                 sources=[
                     "bindings.cpp",
                     "groupwise_int8_linear.cu",
+                    "groupwise_int4_linear.cu",
+                    "groupwise_int6_linear.cu",
                 ],
                 # Enable fast math for better performance
                 extra_compile_args={

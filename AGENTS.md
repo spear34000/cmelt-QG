@@ -251,6 +251,22 @@ Implement in this order:
 
 Do not implement LoRA correction until the certificate loop and rollback search work.
 
+Phase 24 (weight layout transpose) is a confirmed negative result:
+the transposed (G*gs, N) layout is 0.34-0.97x slower than the default
+(N, G, gs) layout due to N-byte stride between k-iterations causing
+4x more L2 requests. The infrastructure (packing_layout field,
+metadata, kernel dispatch) is merged as experimental.
+
+Phase 25 (multi-group register-tiled decode kernel) is a positive result:
+processes 4 groups (128 bytes = 1 full cache line) per outer loop iteration
+with 8 independent loads (4 x + 4 w_packed) for improved ILP/MLP. Achieves
+1.09-1.37x M=1 decode speedup across all Qwen3-4B shapes. BW utilization
+improves ~34% on wide matrices. M>=32 uses existing dequant+cuBLAS hybrid.
+
+Phase 25b promoted tiled4 to default kernel (model-level validation: ×1.183
+mean decode speedup, zero quality regression). v0.4 default uses tiled4.
+Opt-out via `kernel_mode="default"`.
+
 ---
 
 ## Model Loading Rules

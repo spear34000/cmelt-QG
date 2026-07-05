@@ -27,6 +27,9 @@ SUPPORTED_BITS = {2, 3, 4, 6, 8, 16}
 
 INT4_GROUP_SIZE = 128
 
+PACKING_LAYOUT_DEFAULT = "int8_groupwise"
+PACKING_LAYOUT_TRANSPOSED = "int8_groupwise_transposed_v1"
+
 # Backward compatibility aliases (return full padded tensor, caller trims)
 def pack_int4(w, group_size=INT4_GROUP_SIZE):
     result = pack_weight(w, bits=4, group_size=group_size)
@@ -150,13 +153,52 @@ def _quantize_to_int(
         return w_int.to(torch.float32), scale.to(torch.float16), padded_in, zero_point.to(torch.float32)
 
 
+def pack_6bit_values(values: torch.Tensor) -> torch.Tensor:
+    """Pack 4 six-bit values into 3 bytes.
+
+    Args:
+        values: (..., 4) int32 tensor with values in [0, 63]
+
+    Returns:
+        (..., 3) uint8 tensor with packed bytes
+    """
+    v0 = values[..., 0]
+    v1 = values[..., 1]
+    v2 = values[..., 2]
+    v3 = values[..., 3]
+    b0 = ((v0 << 2) | (v1 >> 4)).to(torch.uint8)
+    b1 = (((v1 & 0x0F) << 4) | (v2 >> 2)).to(torch.uint8)
+    b2 = (((v2 & 0x03) << 6) | v3).to(torch.uint8)
+    return torch.stack([b0, b1, b2], dim=-1)
+
+
+def unpack_6bit_values(packed: torch.Tensor) -> torch.Tensor:
+    """Unpack 3 bytes into 4 six-bit values.
+
+    Args:
+        packed: (..., 3) uint8 tensor with packed bytes
+
+    Returns:
+        (..., 4) int32 tensor with values in [0, 63]
+    """
+    b0 = packed[..., 0].to(torch.int32)
+    b1 = packed[..., 1].to(torch.int32)
+    b2 = packed[..., 2].to(torch.int32)
+    v0 = (b0 >> 2) & 0x3F
+    v1 = ((b0 & 0x03) << 4) | ((b1 >> 4) & 0x0F)
+    v2 = ((b1 & 0x0F) << 2) | ((b2 >> 6) & 0x03)
+    v3 = b2 & 0x3F
+    return torch.stack([v0, v1, v2, v3], dim=-1)
+
+
 def pack_weight(
     w: torch.Tensor, bits: int, group_size: int = 128, symmetric: bool = True
 ) -> tuple[torch.Tensor, torch.Tensor, Optional[torch.Tensor]]:
     """Quantize float weight to packed int representation.
 
     For bits=4: packs two 4-bit values per uint8 byte.
-    For bits=6,8: stores one int8 value per element.
+    For bits=6: packs 4 six-bit values into 3 bytes (true 6-bit packing).
+    For bits=8: stores one uint8 value per element.
 
     Returns:
         weight_packed: packed tensor
@@ -165,17 +207,40 @@ def pack_weight(
     """
     w_int, scale, padded_in, zero_point = _quantize_to_int(w, bits, group_size, symmetric=symmetric)
     out_features = w.shape[0]
-    groups_per_row = padded_in // group_size
+    # Use actual group count from quantized tensor (may differ from padded_in // group_size
+    # when _quantize_to_int reduces group_size to fit in_features)
+    groups_per_row = w_int.shape[1]
+    group_size = w_int.shape[2]  # use actual group_size from quant
 
     if bits == 4:
         w_int = w_int.to(torch.int8)
         w_even = w_int[:, :, 0::2]
         w_odd = w_int[:, :, 1::2]
-        w_even_u = (w_even + 8).clamp(0, 15).to(torch.uint8)
-        w_odd_u = (w_odd + 8).clamp(0, 15).to(torch.uint8)
+        if symmetric:
+            w_even_u = (w_even + 8).clamp(0, 15).to(torch.uint8)
+            w_odd_u = (w_odd + 8).clamp(0, 15).to(torch.uint8)
+        else:
+            w_even_u = w_even.clamp(0, 15).to(torch.uint8)
+            w_odd_u = w_odd.clamp(0, 15).to(torch.uint8)
         packed = (w_even_u & 0x0F) | ((w_odd_u & 0x0F) << 4)
         return packed, scale, zero_point
-    elif bits in (6, 8):
+    elif bits == 6:
+        if group_size % 4 != 0:
+            raise ValueError(f"Group size {group_size} not divisible by 4 for 6-bit packing")
+        N = out_features
+        G = groups_per_row
+        gs = group_size
+        # Symmetric: shift from [-31, 31] to [1, 63]; Asymmetric: already [0, 63]
+        if symmetric:
+            w_pack = (w_int.to(torch.int32) + 32).clamp(0, 63)
+        else:
+            w_pack = w_int.to(torch.int32)
+        blocks_per_group = gs // 4
+        w_blocks = w_pack.reshape(N, G, blocks_per_group, 4)
+        packed_blocks = pack_6bit_values(w_blocks)
+        packed = packed_blocks.reshape(N, G, blocks_per_group * 3)
+        return packed, scale, zero_point
+    elif bits == 8:
         if symmetric:
             packed = w_int.to(torch.int8)
         else:
@@ -217,7 +282,20 @@ def unpack_weight(
         w_int = torch.zeros(out_features, num_groups, group_size, dtype=torch.int8, device=weight_packed.device)
         w_int[:, :, 0::2] = lo
         w_int[:, :, 1::2] = hi
-    elif bits in (6, 8):
+    elif bits == 6:
+        if group_size % 4 != 0:
+            raise ValueError(f"Group size {group_size} not divisible by 4 for 6-bit unpacking")
+        N = out_features
+        G = num_groups
+        gs = group_size
+        blocks_per_group = gs // 4
+        w_blocks = weight_packed.reshape(N, G, blocks_per_group, 3)
+        w_values = unpack_6bit_values(w_blocks)
+        w_int = w_values.reshape(N, G, gs)
+        if zero_point is None:
+            # Symmetric: stored with +32 bias, undo to get [-31, 31]
+            w_int = w_int - 32
+    elif bits == 8:
         w_int = weight_packed.view(out_features, num_groups, group_size)
     else:
         raise ValueError(f"Unsupported bits {bits} for unpacking.")
@@ -294,7 +372,9 @@ class PackedIntLinear(nn.Module):
 
     def __init__(self, base: nn.Linear, bits: int, group_size: int = 128, symmetric: bool = True,
                  awq_scale: Optional[torch.Tensor] = None,
-                 backend: str = "torch_dequant", use_dequant_cache: bool = False):
+                 backend: str = "torch_dequant", use_dequant_cache: bool = False,
+                 packing_layout: str = PACKING_LAYOUT_DEFAULT,
+                 kernel_mode: str = "default"):
         super().__init__()
         self.bits = bits
         self.in_features = base.in_features
@@ -304,12 +384,14 @@ class PackedIntLinear(nn.Module):
         self.backend = backend
         self.use_dequant_cache = use_dequant_cache
         self._backend_resolved = backend
+        self.packing_layout = packing_layout
+        self.kernel_mode = kernel_mode
 
         w = base.weight.data
         if awq_scale is not None:
             w = w * awq_scale.to(w.dtype).unsqueeze(0)
 
-        if self._backend_resolved == "torch_int8pack" and bits >= 6:
+        if self._backend_resolved == "torch_int8pack" and bits >= 8:
             # Direct per-channel int8 from original FP16 weight
             # Skip group-wise packing to avoid double-quantization error
             if not hasattr(torch, "_weight_int8pack_mm"):
@@ -321,6 +403,16 @@ class PackedIntLinear(nn.Module):
         else:
             weight_packed, scale, zero_point = pack_weight(
                 w, bits=bits, group_size=group_size, symmetric=symmetric)
+            if packing_layout == PACKING_LAYOUT_TRANSPOSED:
+                # Convert (N, G, gs) to (G*gs, N) transposed layout
+                N = weight_packed.shape[0]
+                G = weight_packed.shape[1]
+                gs_actual = weight_packed.shape[2]
+                weight_packed = (weight_packed
+                                 .reshape(N, G, gs_actual)
+                                 .permute(1, 2, 0)
+                                 .reshape(G * gs_actual, N)
+                                 .contiguous())
             self.register_buffer("weight_packed", weight_packed)
             self.register_buffer("scale", scale)
             if zero_point is not None:
@@ -368,8 +460,11 @@ class PackedIntLinear(nn.Module):
         if self._backend_resolved == "torch_int8pack" and hasattr(self, "_weight_int8pack"):
             w = (self._weight_int8pack.float() * self._scale_int8pack.unsqueeze(1).float()).to(torch.float16)
         else:
+            wp = self.weight_packed
+            if self.packing_layout == PACKING_LAYOUT_TRANSPOSED and wp.dim() == 2:
+                wp = untranspose_packed_weight(wp, self.group_size, self.out_features)
             w = unpack_weight(
-                self.weight_packed, self.scale, bits=self.bits,
+                wp, self.scale, bits=self.bits,
                 group_size=self.group_size, original_in_features=self.in_features,
                 zero_point=self.zero_point)
         if self.use_dequant_cache:
@@ -448,6 +543,8 @@ class PackedIntLinear(nn.Module):
             x, self.weight_packed, self.scale, self.zero_point,
             self.awq_scale, self.bias, self.in_features, self.out_features,
             self.group_size, self.bits, self.symmetric,
+            packing_layout=self.packing_layout,
+            kernel_mode=self.kernel_mode,
         )
 
     def get_storage_bytes(self) -> int:
@@ -467,11 +564,12 @@ class PackedIntLinear(nn.Module):
     def extra_repr(self) -> str:
         mode = "asym" if not self.symmetric else "sym"
         awq = f", awq={self.awq_scale is not None}"
+        layout = f", layout={self.packing_layout}" if self.packing_layout != PACKING_LAYOUT_DEFAULT else ""
         return (
             f"in_features={self.in_features}, out_features={self.out_features}, "
             f"bits={self.bits}, group_size={self.group_size}, "
             f"mode={mode}{awq}, backend={self._backend_resolved}, "
-            f"cache={self.use_dequant_cache}, "
+            f"cache={self.use_dequant_cache}{layout}, "
             f"storage_kb={self.get_storage_bytes()/1024:.1f}KB"
         )
 
@@ -632,6 +730,56 @@ def restore_all_weights(model: nn.Module, backups: dict[str, torch.Tensor]):
         module = get_module_by_name(model, name)
         if module is not None:
             restore_original_weight(module, original)
+
+
+def transpose_packed_weight(
+    weight_packed: torch.Tensor,
+    scale: torch.Tensor,
+    group_size: int,
+    in_features: int,
+) -> torch.Tensor:
+    """Convert (N, G, gs) int8 weight to transposed (G*gs, N) layout.
+
+    The transposed layout stores elements so that adjacent output channels
+    have adjacent bytes in memory, enabling coalesced reads during M=1 decode.
+
+    Args:
+        weight_packed: (N, G, gs) uint8 — original packed layout
+        scale: (N, G) float16 — per-group scale (unused, for API symmetry)
+        group_size: group size gs
+        in_features: K (original in_features before padding)
+
+    Returns:
+        (padded_K, N) uint8 — transposed layout where padded_K = G * gs
+    """
+    N, G, gs = weight_packed.shape
+    padded_K = G * gs
+    # (N, G, gs) -> (G, gs, N) -> (G*gs, N)
+    return weight_packed.permute(1, 2, 0).reshape(padded_K, N).contiguous()
+
+
+def untranspose_packed_weight(
+    weight_packed_transposed: torch.Tensor,
+    group_size: int,
+    out_features: int,
+) -> torch.Tensor:
+    """Convert transposed (padded_K, N) weight back to (N, G, gs) layout.
+
+    Args:
+        weight_packed_transposed: (padded_K, N) uint8 — transposed layout
+        group_size: gs
+        out_features: N
+
+    Returns:
+        (N, G, gs) uint8 — original packed layout
+    """
+    padded_K, N = weight_packed_transposed.shape
+    G = padded_K // group_size
+    # (G*gs, N) -> (G, gs, N) -> (N, G, gs)
+    return (weight_packed_transposed
+            .reshape(G, group_size, N)
+            .permute(2, 0, 1)
+            .contiguous())
 
 
 def set_module_by_name(model: nn.Module, name: str, new_module: nn.Module):

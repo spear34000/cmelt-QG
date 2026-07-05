@@ -15,7 +15,120 @@ import torch
 import torch.nn as nn
 from typing import Optional
 
-from .quant import PackedIntLinear, set_module_by_name
+from .quant import PackedIntLinear, set_module_by_name, PACKING_LAYOUT_DEFAULT
+
+
+def pack_model_streaming(
+    model: nn.Module,
+    tokenizer,
+    prompts: list[str],
+    output_dir: str,
+    model_id: str = "unknown",
+    *,
+    max_length: int = 128,
+    device: str = "cuda",
+    bits: int = 8,
+    group_size: int = 32,
+    symmetric: bool = False,
+    alpha: float = 0.60,
+    module_alpha: Optional[dict] = None,
+    backend: str = "cuda_groupwise_int8",
+    calib_limit: int = 0,
+):
+    """Memory-efficient model packing: collects activation stats on GPU,
+    then moves model to CPU before packing to avoid holding both FP16
+    and packed weights in GPU memory simultaneously.
+
+    Args:
+        model: FP16 model (on GPU or CPU). Will be moved to CPU after stats.
+        tokenizer: tokenizer for calibration prompts
+        prompts: calibration prompt texts
+        output_dir: where to save the packed checkpoint
+        model_id: model identifier string
+        max_length: max sequence length for calibration
+        device: GPU device for stats collection
+        bits: target bit width
+        group_size: group size for quantization
+        symmetric: use symmetric quantization
+        alpha: AWQ scaling exponent
+        module_alpha: per-module-type alpha overrides
+        backend: PackedIntLinear backend
+        calib_limit: limit on number of calibration prompts (0 = no limit)
+
+    Returns:
+        dict with packing statistics
+    """
+    import time
+    from cmelt.activation_stats import collect_activation_stats
+    from cmelt.awq_quant import apply_awq_packing
+
+    model.eval()
+    t0 = time.time()
+
+    if calib_limit and calib_limit < len(prompts):
+        prompts = prompts[:calib_limit]
+
+    # ── Step 1: Actication stats collection (model NEEDs to be on GPU) ──
+    if device == "cuda" and next(model.parameters()).device.type != "cuda":
+        print(f"  Moving model to {device} for stats collection...")
+        model.to(device)
+    stats = collect_activation_stats(
+        model, tokenizer, prompts, max_length=max_length,
+        device=device, clear_cache=True,
+    )
+    t1 = time.time()
+    print(f"  Stats collected: {len(stats)} modules in {t1-t0:.1f}s")
+
+    # ── Step 2: Move model to CPU to free GPU memory ──
+    if device == "cuda":
+        model = model.to("cpu")
+        torch.cuda.empty_cache()
+    t2 = time.time()
+    print(f"  Model moved to CPU in {t2-t1:.1f}s")
+    if torch.cuda.is_available():
+        print(f"  GPU memory after CPU move: {torch.cuda.memory_allocated(device)/1024**2:.0f} MB")
+
+    # ── Step 3: Apply AWQ packing on CPU ──
+    print(f"  Applying AWQ packing (bits={bits}, gs={group_size}, backend={backend}) on CPU...")
+    replaced = apply_awq_packing(
+        model, stats, bits=bits, group_size=group_size,
+        symmetric=symmetric, alpha=alpha, module_alpha=module_alpha,
+        backend=backend,
+    )
+    t3 = time.time()
+    print(f"  Replaced {len(replaced)} modules in {t3-t2:.1f}s")
+
+    # ── Step 4: Save packed checkpoint from CPU ──
+    print(f"  Saving packed checkpoint to {output_dir}...")
+    pack_metadata = {
+        "packing_mode": "streaming_cpu",
+        "packing_bits": bits,
+        "packing_backend": backend,
+        "num_calib_prompts": len(prompts),
+        "max_length": max_length,
+    }
+    save_packed_model(
+        model, output_dir, model_id=model_id, metadata=pack_metadata,
+    )
+    t4 = time.time()
+    print(f"  Saved in {t4-t3:.1f}s")
+
+    peak = 0
+    if torch.cuda.is_available():
+        peak = torch.cuda.max_memory_allocated(device)
+        print(f"  Peak GPU memory during pack: {peak/1024**2:.0f} MB")
+
+    print(f"\n  === STREAMING PACK COMPLETE: {len(replaced)} modules -> {output_dir} ===")
+
+    return {
+        "n_modules": len(replaced),
+        "stats_collection_s": round(t1 - t0, 1),
+        "cpu_move_s": round(t2 - t1, 1),
+        "packing_s": round(t3 - t2, 1),
+        "save_s": round(t4 - t3, 1),
+        "total_s": round(t4 - t0, 1),
+        "peak_gpu_mb": round(peak / 1024**2, 0),
+    }
 
 
 def save_packed_model(
@@ -53,6 +166,7 @@ def save_packed_model(
             "has_awq_scale": module.awq_scale is not None,
             "has_zero_point": module.zero_point is not None,
             "is_torch_int8pack": module._backend_resolved == "torch_int8pack",
+            "packing_layout": getattr(module, "packing_layout", PACKING_LAYOUT_DEFAULT),
         }
 
         tensor_keys = []
@@ -162,6 +276,7 @@ def load_packed_model(
 
         # Create fresh PackedIntLinear with matching params but dummy weight
         dummy_awq = torch.randn(cfg["in_features"]) if cfg["has_awq_scale"] else None
+        packing_layout = cfg.get("packing_layout", PACKING_LAYOUT_DEFAULT)
         packed = PackedIntLinear(
             dummy_linear,
             bits=cfg["bits"],
@@ -169,6 +284,7 @@ def load_packed_model(
             symmetric=cfg["symmetric"],
             awq_scale=dummy_awq,
             backend=cfg["backend"],
+            packing_layout=packing_layout,
         )
 
         # Override backend resolution
@@ -268,7 +384,9 @@ def get_packed_memory_estimate(packed_dir: str) -> dict:
         scale_bytes = out_f * n_groups * 2  # fp16
         if bits == 4:
             weight_bytes = out_f * in_f // 2  # uint4 packed
-        elif bits in (6, 8):
+        elif bits == 6:
+            weight_bytes = out_f * in_f * 6 // 8  # true 6-bit packing
+        elif bits == 8:
             weight_bytes = out_f * in_f
         else:
             weight_bytes = out_f * in_f * bits // 8
