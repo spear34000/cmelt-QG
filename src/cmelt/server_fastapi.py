@@ -24,7 +24,7 @@ from cmelt.streaming_gen import STREAMING_MODES, stream_generate_manual
 
 class GenerateRequest(BaseModel):
     prompt: str = Field(..., min_length=1)
-    max_new_tokens: int = Field(default=128, ge=1, le=2048)
+    max_new_tokens: int = Field(default=65536, ge=1, le=65536)
     temperature: float = Field(default=0.0, ge=0.0, le=10.0)
     top_p: float = Field(default=1.0, ge=0.0, le=1.0)
     top_k: int = Field(default=50, ge=1)
@@ -36,7 +36,7 @@ class GenerateRequest(BaseModel):
 
 class BatchGenerateRequest(BaseModel):
     prompts: list[str] = Field(..., min_length=1, max_length=16)
-    max_new_tokens: int = Field(default=128, ge=1, le=2048)
+    max_new_tokens: int = Field(default=65536, ge=1, le=65536)
     temperature: float = Field(default=0.0, ge=0.0, le=10.0)
     top_p: float = Field(default=1.0, ge=0.0, le=1.0)
     top_k: int = Field(default=50, ge=1)
@@ -198,7 +198,7 @@ async def _streaming_generate_streamer(params: dict, result_queue: asyncio.Queue
     """
     params = _apply_preset(params)
     prompt = _format_prompt(params["prompt"], params)
-    max_new_tokens = params.get("max_new_tokens", 128)
+    max_new_tokens = params.get("max_new_tokens", 65536)
     temperature = params.get("temperature", 0.0)
     top_p = params.get("top_p", 1.0)
     top_k = params.get("top_k", 50)
@@ -280,7 +280,7 @@ async def _streaming_generate_manual(params: dict, result_queue: asyncio.Queue):
     """
     params = _apply_preset(params)
     prompt = _format_prompt(params["prompt"], params)
-    max_new_tokens = params.get("max_new_tokens", 128)
+    max_new_tokens = params.get("max_new_tokens", 65536)
     temperature = params.get("temperature", 0.0)
     top_p = params.get("top_p", 1.0)
     top_k = params.get("top_k", 50)
@@ -369,7 +369,7 @@ def nonstream_generate(params: dict) -> dict:
     prompt = _format_prompt(params["prompt"], params)
 
     gen_kwargs = dict(
-        max_new_tokens=params.get("max_new_tokens", 128),
+        max_new_tokens=params.get("max_new_tokens", 65536),
         temperature=params.get("temperature", 0.0),
         top_p=params.get("top_p", 1.0),
         top_k=params.get("top_k", 50),

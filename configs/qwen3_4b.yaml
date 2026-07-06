@@ -1,6 +1,6 @@
 model:
-  id: "Qwen/Qwen3-4B"
-  dtype: "float16"
+  id: "huihui-ai/Qwen2.5-Coder-7B-Instruct-abliterated"  # verify target: 7B abliterated
+  dtype: "bfloat16"
   device_map: "auto"
   trust_remote_code: true
   enable_thinking: false

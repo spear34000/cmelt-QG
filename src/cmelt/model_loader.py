@@ -15,7 +15,7 @@ from transformers import AutoTokenizer, AutoModelForCausalLM
 
 
 def load_model_and_tokenizer(
-    model_id: str = "Qwen/Qwen3-1.7B",
+    model_id: str = "huihui-ai/Qwen2.5-Coder-7B-Instruct-abliterated",
     dtype: str = "float16",
     device_map: str = "auto",
     trust_remote_code: bool = True,

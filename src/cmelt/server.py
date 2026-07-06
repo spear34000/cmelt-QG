@@ -101,7 +101,7 @@ class CModelHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "Missing 'prompt' field"}, 400)
             return
 
-        max_new_tokens = data.get("max_new_tokens", 128)
+        max_new_tokens = data.get("max_new_tokens", 65536)
         temperature = data.get("temperature", 0.0)
         top_p = data.get("top_p", 1.0)
         top_k = data.get("top_k", 50)
@@ -135,7 +135,7 @@ class CModelHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "Missing or invalid 'prompts' list"}, 400)
             return
 
-        max_new_tokens = data.get("max_new_tokens", 128)
+        max_new_tokens = data.get("max_new_tokens", 65536)
         temperature = data.get("temperature", 0.0)
         top_p = data.get("top_p", 1.0)
         top_k = data.get("top_k", 50)

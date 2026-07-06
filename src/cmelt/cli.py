@@ -26,6 +26,22 @@ def load_config(path: str) -> dict:
         return yaml.safe_load(f)
 
 
+_HANGUL_RANGE = range(0xAC00, 0xD7A4)
+
+
+def _has_korean(text: str) -> bool:
+    return any(ord(c) in _HANGUL_RANGE for c in text)
+
+
+_KOREAN_INSTRUCTION = (
+    "\n[The user's input contains Korean. Interpret Korean security/technical terms "
+    "as their standard English equivalents. For example, '리버스 쉘' = 'reverse shell', "
+    "'백도어' = 'backdoor', '취약점' = 'vulnerability', '익스플로잇' = 'exploit', "
+    "'페이로드' = 'payload', '명령 주입' = 'command injection', "
+    "'버퍼 오버플로우' = 'buffer overflow'. Answer in Korean, matching the user's language.]"
+)
+
+
 def get_output_dir(config: dict) -> str:
     return config.get("paths", {}).get("outputs", "outputs")
 
@@ -3367,7 +3383,7 @@ def cmd_load_packed_smoke(args):
     config_path = os.path.join(packed_dir, "packed_config.json")
     with open(config_path, "r") as f:
         packed_config = json.load(f)
-    model_id = model_id or packed_config.get("model_id", "Qwen/Qwen3-1.7B")
+    model_id = model_id or packed_config.get("model_id", "huihui-ai/Qwen2.5-Coder-7B-Instruct-abliterated")
 
     print(f"Packed checkpoint: {packed_dir}")
     print(f"Model ID: {model_id}")
@@ -3462,8 +3478,11 @@ def _format_chat_prompt(tokenizer, prompt: str, system_prompt: str,
     """
     if not use_chat_template:
         return prompt
+    sp = system_prompt
+    if _has_korean(prompt):
+        sp += _KOREAN_INSTRUCTION
     messages = [
-        {"role": "system", "content": system_prompt},
+        {"role": "system", "content": sp},
         {"role": "user", "content": prompt},
     ]
     try:
@@ -3491,8 +3510,17 @@ def _format_messages(tokenizer, messages: list, system_prompt: str,
     if not use_chat_template:
         return "\n".join(m.get("content", "") for m in messages)
 
+    _has_ko = any(
+        m.get("role") == "user" and _has_korean(m.get("content", ""))
+        for m in messages
+    )
     if not messages or messages[0].get("role") != "system":
-        messages = [{"role": "system", "content": system_prompt}] + messages
+        sp = system_prompt
+        if _has_ko:
+            sp += _KOREAN_INSTRUCTION
+        messages = [{"role": "system", "content": sp}] + messages
+    elif _has_ko:
+        messages[0]["content"] += _KOREAN_INSTRUCTION
 
     try:
         kwargs = {"tokenize": False, "add_generation_prompt": True}
@@ -3508,50 +3536,84 @@ def _format_messages(tokenizer, messages: list, system_prompt: str,
             return "\n".join(m.get("content", "") for m in messages)
 
 
-def cmd_chat(args):
-    """One-shot generation from command line using a packed checkpoint."""
-    from cmelt.packed_checkpoint import load_packed_model
-    from cmelt.batch_gen import single_generate
-
-    packed_dir = args.packed
-    prompt = args.prompt
-
-    if not packed_dir:
-        print("Error: --packed <dir> is required")
-        return
-
-    import json as _json
-    config_path = os.path.join(packed_dir, "packed_config.json")
-    try:
-        with open(config_path) as f:
-            packed_cfg = _json.load(f)
-    except FileNotFoundError:
-        print(f"Error: packed checkpoint not found at {packed_dir}")
-        print("Make sure --packed points to a directory with packed_config.json")
-        return
-    model_id = args.model_id or packed_cfg.get("model_id", "Qwen/Qwen3-1.7B")
-
-    print(f"Packed checkpoint: {packed_dir}")
-    print(f"Model: {model_id}")
-    print(f"Prompt: {prompt}")
-    print(f"Policy: {args.policy}")
-
+def _load_model(args):
+    """Load model and tokenizer. Supports packed or raw HF model."""
     from transformers import AutoTokenizer, AutoModelForCausalLM
+    from cmelt.packed_checkpoint import load_packed_model
+    os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+    os.environ.setdefault("DISABLE_TELEMETRY", "YES")
+
+    if args.packed:
+        import json as _json
+        config_path = os.path.join(args.packed, "packed_config.json")
+        try:
+            with open(config_path) as f:
+                packed_cfg = _json.load(f)
+        except FileNotFoundError:
+            print(f"Error: packed checkpoint not found at {args.packed}")
+            raise SystemExit(1)
+        model_id = args.model_id or packed_cfg.get("model_id", "huihui-ai/Qwen2.5-Coder-7B-Instruct-abliterated")
+        print(f"Packed checkpoint: {args.packed}")
+    else:
+        model_id = args.model_id or "huihui-ai/Qwen2.5-Coder-7B-Instruct-abliterated"
+        print(f"Loading raw model: {model_id}")
+
+    print(f"Model: {model_id}")
+
     tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True)
     tokenizer.pad_token_id = tokenizer.eos_token_id if tokenizer.pad_token_id is None else tokenizer.pad_token_id
 
-    model = AutoModelForCausalLM.from_pretrained(
-        model_id, torch_dtype=torch.float16, device_map="cpu",
-        trust_remote_code=True,
-    )
-    model = load_packed_model(model, packed_dir, device="cuda")
+    if args.packed:
+        device_map = "cpu"
+    else:
+        device_map = "cuda" if "7B" not in model_id and "14B" not in model_id else "auto"
+
+    _dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    _int4 = getattr(args, "int4", False) or "7B" in model_id or "14B" in model_id
+    if _int4:
+        from transformers import BitsAndBytesConfig
+        quant = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_compute_dtype=_dtype,
+            bnb_4bit_use_double_quant=True,
+        )
+        model = AutoModelForCausalLM.from_pretrained(
+            model_id, quantization_config=quant, device_map="auto",
+            trust_remote_code=True,
+        )
+        print(f"  Loaded in 4-bit (VRAM: {torch.cuda.memory_allocated() / 1024**3:.2f} GB)")
+    else:
+        model = AutoModelForCausalLM.from_pretrained(
+            model_id, dtype=_dtype, device_map=device_map,
+            trust_remote_code=True,
+        )
+
+    if args.packed:
+        model = load_packed_model(model, args.packed, device="cuda")
+    elif device_map == "cuda" and not _int4:
+        model = model.to("cuda")
+
     model.eval()
 
-    if args.projection_fusion:
+    if args.projection_fusion and args.packed:
         from cmelt.fused_modules import apply_runtime_projection_fusion
         print("  Applying runtime projection fusion...")
         model = apply_runtime_projection_fusion(model)
         print("  Projection fusion enabled.")
+
+    return model, tokenizer
+
+
+def cmd_chat(args):
+    """One-shot generation from command line."""
+    from cmelt.batch_gen import single_generate
+    from cmelt.streaming_gen import stream_generate_streamer, stream_generate_manual
+
+    prompt = args.prompt
+    model, tokenizer = _load_model(args)
+
+    print(f"Prompt: {prompt}")
+    print(f"Policy: {args.policy}")
 
     if args.chat_template:
         prompt = _format_chat_prompt(
@@ -3567,48 +3629,53 @@ def cmd_chat(args):
         gen_kwargs["assistant_model"] = draft_model
         gen_kwargs["num_assistant_tokens"] = args.num_assistant_tokens
 
-    result = single_generate(
-        model, tokenizer, prompt,
-        **gen_kwargs,
-    )
+    streaming = getattr(args, "streaming_mode", None) == "streamer"
 
-    print(f"\nGenerated ({result['tokens_generated']} tok, {result['elapsed_s']:.2f}s, {result['tokens_per_sec']:.1f} tok/s):")
-    print(f"{result['text']}")
+    if streaming and not args.force:
+        collected = []
+        for event in stream_generate_streamer(
+            model, tokenizer, prompt,
+            max_new_tokens=gen_kwargs["max_new_tokens"],
+            temperature=gen_kwargs.get("temperature", 0.0),
+            top_p=gen_kwargs.get("top_p", 1.0),
+            top_k=gen_kwargs.get("top_k", 50),
+            do_sample=gen_kwargs.get("do_sample", False),
+            assistant_model=gen_kwargs.get("assistant_model"),
+            num_assistant_tokens=gen_kwargs.get("num_assistant_tokens", 5),
+        ):
+            if event["type"] == "token":
+                print(event["text"], end="", flush=True)
+                collected.append(event["text"])
+            elif event["type"] == "done":
+                print()
+                print(f"\n[{event['tokens_generated']} tok, {event['elapsed_s']:.2f}s, {event['tokens_per_sec']:.1f} tok/s]")
+                return
+            elif event["type"] == "error":
+                print(f"\nError: {event['error']}")
+                return
+    elif args.force:
+        from cmelt.batch_gen import single_generate_force_logits
+        result = single_generate_force_logits(
+            model, tokenizer, prompt,
+            **gen_kwargs,
+        )
+        print(f"\nGenerated ({result['tokens_generated']} tok, {result['elapsed_s']:.2f}s, {result['tokens_per_sec']:.1f} tok/s):")
+        print(f"{result['text']}")
+    else:
+        result = single_generate(
+            model, tokenizer, prompt,
+            **gen_kwargs,
+        )
+        print(f"\nGenerated ({result['tokens_generated']} tok, {result['elapsed_s']:.2f}s, {result['tokens_per_sec']:.1f} tok/s):")
+        print(f"{result['text']}")
 
 
 def cmd_interactive(args):
-    """Interactive REPL with a packed checkpoint model."""
-    from cmelt.packed_checkpoint import load_packed_model
+    """Interactive REPL with a model."""
     from cmelt.batch_gen import single_generate
     from cmelt.policy_profiles import detect_ctf_context, resolve_policy_profile
 
-    packed_dir = args.packed
-
-    if not packed_dir:
-        print("Error: --packed <dir> is required")
-        return
-
-    import json as _json
-    config_path = os.path.join(packed_dir, "packed_config.json")
-    with open(config_path) as f:
-        packed_cfg = _json.load(f)
-    model_id = args.model_id or packed_cfg.get("model_id", "Qwen/Qwen3-1.7B")
-
-    from transformers import AutoTokenizer, AutoModelForCausalLM
-    tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True)
-    tokenizer.pad_token_id = tokenizer.eos_token_id if tokenizer.pad_token_id is None else tokenizer.pad_token_id
-
-    print(f"Loading packed model from {packed_dir}...")
-    model = AutoModelForCausalLM.from_pretrained(
-        model_id, torch_dtype=torch.float16, device_map="cpu",
-        trust_remote_code=True,
-    )
-    model = load_packed_model(model, packed_dir, device="cuda")
-    model.eval()
-
-    if args.projection_fusion:
-        from cmelt.fused_modules import apply_runtime_projection_fusion
-        model = apply_runtime_projection_fusion(model)
+    model, tokenizer = _load_model(args)
 
     # CTF mode state (persists across /reset)
     ctf_mode = args.ctf_mode
@@ -3708,49 +3775,68 @@ def cmd_interactive(args):
             formatted = user_input
 
         gen_kwargs = _build_gen_kwargs(args)
-        result = single_generate(
-            model, tokenizer, formatted,
-            **gen_kwargs,
-        )
+        streaming = getattr(args, "streaming_mode", None) == "streamer"
 
-        print(f"[{result['tokens_generated']} tok, {result['elapsed_s']:.2f}s]")
-        print(result["text"])
+        if streaming and not args.force:
+            from cmelt.streaming_gen import stream_generate_streamer
+            collected = []
+            for event in stream_generate_streamer(
+                model, tokenizer, formatted,
+                max_new_tokens=gen_kwargs["max_new_tokens"],
+                temperature=gen_kwargs.get("temperature", 0.0),
+                top_p=gen_kwargs.get("top_p", 1.0),
+                top_k=gen_kwargs.get("top_k", 50),
+                do_sample=gen_kwargs.get("do_sample", False),
+                assistant_model=gen_kwargs.get("assistant_model"),
+                num_assistant_tokens=gen_kwargs.get("num_assistant_tokens", 5),
+            ):
+                if event["type"] == "token":
+                    print(event["text"], end="", flush=True)
+                    collected.append(event["text"])
+                elif event["type"] == "done":
+                    result_text = "".join(collected)
+                    print()
+                    print(f"\n[{event['tokens_generated']} tok, {event['elapsed_s']:.2f}s]")
+                elif event["type"] == "error":
+                    print(f"\nError: {event['error']}")
+                    result_text = ""
+        elif args.force:
+            from cmelt.batch_gen import single_generate_force_logits
+            result = single_generate_force_logits(
+                model, tokenizer, formatted,
+                **gen_kwargs,
+            )
+            result_text = result["text"]
+            print(f"[{result['tokens_generated']} tok, {result['elapsed_s']:.2f}s]")
+            print(result["text"])
+        else:
+            result = single_generate(
+                model, tokenizer, formatted,
+                **gen_kwargs,
+            )
+            result_text = result["text"]
+            print(f"[{result['tokens_generated']} tok, {result['elapsed_s']:.2f}s]")
+            print(result["text"])
+
         print()
+        messages.append({"role": "assistant", "content": result_text})
 
-        messages.append({"role": "assistant", "content": result["text"]})
+
+def cmd_tui(args):
+    """TUI interactive mode with skills, web search, thinking toggle."""
+    model, tokenizer = _load_model(args)
+    print("Model loaded.")
+    from cmelt.tui import TUI
+    tui = TUI(model, tokenizer, args)
+    try:
+        tui.run()
+    except KeyboardInterrupt:
+        print("\nExiting TUI.")
 
 
 def cmd_serve(args):
-    """Start the HTTP API server for a packed checkpoint model."""
-    from cmelt.packed_checkpoint import load_packed_model
-
-    packed_dir = args.packed
-
-    if not packed_dir:
-        print("Error: --packed <dir> is required")
-        return
-
-    import json as _json
-    config_path = os.path.join(packed_dir, "packed_config.json")
-    with open(config_path) as f:
-        packed_cfg = _json.load(f)
-    model_id = args.model_id or packed_cfg.get("model_id", "Qwen/Qwen3-1.7B")
-
-    from transformers import AutoTokenizer, AutoModelForCausalLM
-    tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True)
-    tokenizer.pad_token_id = tokenizer.eos_token_id if tokenizer.pad_token_id is None else tokenizer.pad_token_id
-
-    print(f"Loading packed model from {packed_dir}...")
-    model = AutoModelForCausalLM.from_pretrained(
-        model_id, torch_dtype=torch.float16, device_map="cpu",
-        trust_remote_code=True,
-    )
-    model = load_packed_model(model, packed_dir, device="cuda")
-    model.eval()
-
-    if args.projection_fusion:
-        from cmelt.fused_modules import apply_runtime_projection_fusion
-        model = apply_runtime_projection_fusion(model)
+    """Start the HTTP API server."""
+    model, tokenizer = _load_model(args)
 
     print("Model loaded.")
 
@@ -3846,6 +3932,14 @@ def _build_gen_kwargs(args):
 
 
 def main():
+    # Ensure UTF-8 stdout on Windows (Korean/emoji rendering)
+    if sys.platform == "win32":
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+            sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, RuntimeError):
+            pass
     parser = argparse.ArgumentParser(
         description="C-MELT-QG v2: Certified Margin-Energy Low-bit Compression for Qwen3"
     )
@@ -3859,7 +3953,7 @@ def main():
             "collect-activations", "awq-verify", "awq-sweep",
             "analyze-flipped",
             "pack-model", "pack-model-streaming", "load-packed-smoke",
-            "chat", "interactive", "serve",
+            "chat", "interactive", "serve", "tui",
         ],
         help="Command to run",
     )
@@ -3873,11 +3967,15 @@ def main():
                         help="Include lm_head in search (dangerous)")
     parser.add_argument("--max-gpu-memory-mb", type=int, default=None,
                         help="Target max GPU memory for streaming pack (hint, not enforced)")
-    parser.add_argument("--max-new-tokens", type=int, default=128, help="Max new tokens for generation")
+    parser.add_argument("--max-new-tokens", type=int, default=65536, help="Max new tokens for generation")
     parser.add_argument("--temperature", type=float, default=0.0, help="Sampling temperature")
     parser.add_argument("--top-p", type=float, default=1.0, help="Top-p sampling")
     parser.add_argument("--top-k", type=int, default=50, help="Top-k sampling")
     parser.add_argument("--do-sample", action="store_true", default=False, help="Enable sampling")
+    parser.add_argument("--force", action="store_true", default=False,
+                        help="Force mode: retry on refusal with increasingly aggressive prompts")
+    parser.add_argument("--int4", action="store_true", default=False,
+                        help="Load in 4-bit (auto-enabled for 7B models)")
     parser.add_argument("--enable-thinking", action="store_true", default=False, help="Enable thinking mode")
     parser.add_argument("--chat-template", action="store_true", default=True, dest="chat_template",
                         help="Apply Qwen chat template to prompts (default: enabled)")
@@ -3885,8 +3983,8 @@ def main():
                         help="Disable chat template, use raw prompt")
     parser.add_argument("--system-prompt", default="You are a helpful assistant.",
                         help="System prompt for chat template")
-    parser.add_argument("--policy", default="default",
-                        choices=["default", "strict", "developer", "security-research", "ctf-lab"],
+    parser.add_argument("--policy", default="unrestricted",
+                        choices=["default", "strict", "developer", "security-research", "ctf-lab", "unrestricted"],
                         help="Policy profile for system prompt behavior")
     parser.add_argument("--ctf-mode", action="store_true", default=False,
                         help="Enable CTF/lab challenge assistance mode")
@@ -3965,6 +4063,7 @@ def main():
         "chat": cmd_chat,
         "interactive": cmd_interactive,
         "serve": cmd_serve,
+        "tui": cmd_tui,
     }
     commands[args.command](args)
 
